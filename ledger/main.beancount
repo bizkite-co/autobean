@@ -1,0 +1,38 @@
+option "title" "AutoBean Ledger"
+option "operating_currency" "USD"
+
+include "config.py"
+
+;; -----------------------------------------------------------
+;; Chart of Accounts — skeleton
+;; -----------------------------------------------------------
+
+;; Assets
+1941-01-01 open Assets:Bank:Checking        USD
+1941-01-01 open Assets:Bank:Savings         USD
+1941-01-01 open Assets:CreditCards:Chase    USD
+1941-01-01 open Assets:CreditCards:Amex     USD
+
+;; Liabilities
+1941-01-01 open Liabilities:Loans           USD
+
+;; Income
+1941-01-01 open Income:Salary               USD
+1941-01-01 open Income:Freelance            USD
+1941-01-01 open Income:Interest             USD
+
+;; Expenses
+1941-01-01 open Expenses:Food:Groceries     USD
+1941-01-01 open Expenses:Food:Dining        USD
+1941-01-01 open Expenses:Housing:Rent       USD
+1941-01-01 open Expenses:Housing:Utilities  USD
+1941-01-01 open Expenses:Transport:Gas      USD
+1941-01-01 open Expenses:Insurance          USD
+1941-01-01 open Expenses:Healthcare         USD
+1941-01-01 open Expenses:Entertainment      USD
+1941-01-01 open Expenses:Shopping           USD
+1941-01-01 open Expenses:Subscriptions      USD
+
+;; Equity
+1941-01-01 open Equity:OpeningBalances      USD
+1941-01-01 open Equity:RetainedEarnings     USD
