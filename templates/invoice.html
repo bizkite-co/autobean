@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="invoice.css">
+  <title>Invoice {{ invoice_id }}</title>
+</head>
+<body>
+  <div class="invoice">
+    <header>
+      <h1>INVOICE</h1>
+      <p class="invoice-id">{{ invoice_id }}</p>
+    </header>
+
+    <section class="details">
+      <div class="dates">
+        <p><strong>Issue date:</strong> {{ issue_date }}</p>
+        <p><strong>Due date:</strong> {{ due_date }}</p>
+      </div>
+      <div class="client">
+        <p><strong>{{ client_name }}</strong></p>
+        <p>{{ client_email }}</p>
+      </div>
+    </section>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th>Qty</th>
+          <th>Unit Price</th>
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in line_items %}
+        <tr>
+          <td>{{ item.description }}</td>
+          <td>{{ item.quantity }}</td>
+          <td>{{ item.unit_price }}</td>
+          <td>{{ item.total }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="total">
+      <p><strong>Total:</strong> {{ subtotal }}</p>
+    </div>
+
+    {% if notes %}
+    <div class="notes">
+      <p>{{ notes }}</p>
+    </div>
+    {% endif %}
+  </div>
+</body>
+</html>

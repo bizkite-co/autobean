@@ -1,0 +1,10 @@
+{
+  "app": "python3 app.py",
+  "watch": {
+    "include": ["cdk/**", "app.py", "cdk.json"]
+  },
+  "context": {
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true,
+    "@aws-cdk/core:checkSecretUsage": true
+  }
+}
