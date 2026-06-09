@@ -24,3 +24,5 @@ Thumbs.db
 # Ledger
 ledger/*.beancount
 !ledger/main.beancount
+
+.task-agent/tasks/
