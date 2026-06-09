@@ -26,4 +26,4 @@ class Invoice:
 
     @property
     def subtotal(self) -> Decimal:
-        return sum(item.total for item in self.line_items, Decimal("0"))
+        return sum((item.total for item in self.line_items), Decimal("0"))
