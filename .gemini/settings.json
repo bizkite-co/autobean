@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "task-agent": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--project",
+        "/home/mstouffer/repos/autobean",
+        "ta",
+        "mcp"
+      ],
+      "trust": true
+    }
+  }
+}

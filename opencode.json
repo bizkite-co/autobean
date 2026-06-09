@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "task-agent": {
+      "type": "local",
+      "command": [
+        "uv",
+        "run",
+        "--project",
+        "/home/mstouffer/repos/autobean",
+        "ta",
+        "mcp"
+      ]
+    }
+  }
+}
