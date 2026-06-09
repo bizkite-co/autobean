@@ -43,7 +43,9 @@ Lint and formatter not yet configured.
 
 ## State
 
-Early-stage project — single `init` commit. Many modules are stubs raising `NotImplementedError` or containing `# TODO` placeholders. Tests are minimal (`test_generator.py` has one real test; `test_convert.py` is a stub).
+Early-stage project. Phase 0 (tooling + domain models) is in progress. Many modules are stubs raising `NotImplementedError` or containing `# TODO` placeholders.
+
+**Architecture**: All data flows through Pydantic domain models (`src/models/`). Sources/targets implement Protocol interfaces from `src/adapters/protocols.py`. Transforms between layers are pure functions.
 
 ## CDK
 
