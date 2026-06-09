@@ -4,7 +4,7 @@ from decimal import Decimal
 from src.invoice.models import Invoice, LineItem
 
 
-def test_invoice_subtotal():
+def test_invoice_subtotal() -> None:
     inv = Invoice(
         invoice_id="INV-001",
         client_name="Acme Corp",

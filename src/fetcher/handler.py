@@ -11,7 +11,7 @@ LEDGER_BUCKET = os.environ["LEDGER_BUCKET"]
 PLAID_SECRET_ARN = os.environ.get("PLAID_SECRET_ARN", "arn:aws:secretsmanager:us-east-1:000000000000:secret:autobean/plaid")
 
 
-def handler(event, context):
+def handler(event: dict, context: object) -> dict[str, str]:
     secrets = boto3.client("secretsmanager").get_secret_value(SecretId=PLAID_SECRET_ARN)
     plaid_creds = json.loads(secrets["SecretString"])
 
