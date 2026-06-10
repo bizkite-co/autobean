@@ -4,11 +4,10 @@ from datetime import datetime, timezone
 
 import boto3
 
-from src.adapters.beancount_target import format_transactions
 from src.adapters.cursor_store import S3CursorStore
 from src.adapters.dedup_store import S3DedupStore
-from src.adapters.plaid_source import PlaidClientFactory, PlaidSyncAdapter
-from src.models.account import AccountName
+from src.adapters.plaid_source import PlaidClientFactory
+from src.orchestrator.sync import PlaidSyncOrchestrator
 
 LEDGER_BUCKET = os.environ.get("LEDGER_BUCKET", "autobean-ledger-dev")
 PLAID_SECRET_ARN = os.environ.get(
@@ -28,60 +27,19 @@ def handler(event: dict, context: object) -> dict[str, str]:
     )
 
     s3 = boto3.client("s3")
-    cursor_store = S3CursorStore(bucket=LEDGER_BUCKET, prefix="plaid_cursors/", s3_client=s3)
-    dedup_store = S3DedupStore(bucket=LEDGER_BUCKET, prefix="dedup/", s3_client=s3)
+    orchestrator = PlaidSyncOrchestrator(
+        plaid_client=client,
+        cursor_store=S3CursorStore(bucket=LEDGER_BUCKET, prefix="plaid_cursors/", s3_client=s3),
+        dedup_store=S3DedupStore(bucket=LEDGER_BUCKET, prefix="dedup/", s3_client=s3),
+        s3_client=s3,
+        ledger_bucket=LEDGER_BUCKET,
+    )
 
-    total_added = 0
-    accounts_processed = 0
-
-    for account_config in plaid_creds.get("accounts", []):
-        access_token = account_config["access_token"]
-
-        account_id_to_name = {
-            pid: AccountName.from_string(name)
-            for pid, name in account_config.get("account_ids", {}).items()
-        }
-
-        adapter = PlaidSyncAdapter(client, account_id_to_name)
-        cursor = cursor_store.get_cursor(access_token)
-
-        added, modified, removed_ids, next_cursor = adapter.fetch_transactions(
-            access_token=access_token,
-            cursor=cursor,
-        )
-
-        processed_ids = dedup_store.get_processed_ids(access_token)
-        new_added = [t for t in added if t.metadata.get("plaid_id", "") not in processed_ids]
-        new_ids = {t.metadata.get("plaid_id", "") for t in new_added}
-        modified_ids = {t.metadata.get("plaid_id", "") for t in modified}
-        all_new_ids = new_ids | modified_ids
-        all_new_ids.discard("")
-
-        if removed_ids:
-            dedup_store.remove_ids(access_token, set(removed_ids))
-
-        if new_added or modified:
-            journal = format_transactions(new_added + modified)
-            key = f"ledger/{datetime.now(timezone.utc).strftime('%Y/%m/%d')}/{access_token}.beancount"
-            s3.put_object(
-                Bucket=LEDGER_BUCKET,
-                Key=key,
-                Body=journal.encode(),
-                ContentType="text/plain",
-            )
-
-        if all_new_ids:
-            dedup_store.mark_processed(access_token, all_new_ids)
-
-        if next_cursor:
-            cursor_store.save_cursor(access_token, next_cursor)
-
-        total_added += len(new_added)
-        accounts_processed += 1
+    results = orchestrator.sync_all(plaid_creds.get("accounts", []))
 
     return {
         "status": "ok",
-        "accounts_processed": str(accounts_processed),
-        "transactions_added": str(total_added),
+        "accounts_processed": str(len(results)),
+        "transactions_added": str(sum(r.new_transactions for r in results)),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
