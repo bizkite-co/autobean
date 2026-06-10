@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir="$(cd "$(dirname "$0")/.." && pwd)"
+export PYTHONPATH="${dir}/src${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -c "
+import sys
+from cli.main import cli
+sys.exit(cli(prog_name='abean'))
+" "$@"

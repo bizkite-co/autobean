@@ -12,7 +12,9 @@ uv sync --extra dev    # installs all deps including dev (CDK, pytest)
 
 - **Package manager**: `uv` only — do not use `pip` or `pip-compile`.
 - **Python**: >=3.12. No lockfile yet; `uv sync` resolves on the fly.
-- **Env**: `.env` is gitignored. Never commit secrets.
+- **Env**: `.env` and `uat.env`/`prod.env` are gitignored. Never commit secrets.
+- **Tooling**: `mise` manages Python/uv versions; `direnv` loads `.envrc` (auto-selects env + AWS profile by branch via `uat.env`/`prod.env`).
+- **AWS profiles**: `autobean-uat-agent` (static keys, UAT subaccount 143544032553).
 
 ## Commands
 
@@ -22,8 +24,9 @@ uv sync --extra dev    # installs all deps including dev (CDK, pytest)
 | CDK synth | `make synth` or `cdk synth` |
 | Single test | `pytest tests/test_foo.py::test_bar -v` |
 | Validate beancount | `bean-check ledger/main.beancount` |
+| CLI — Plaid sync | `abean plaid` |
 
-Type checking: `mypy src/ tests/` after setup.
+Type checking: `mypy src/ tests/` after setup (37 source files pass).
 Lint and formatter not yet configured.
 
 ## Project structure

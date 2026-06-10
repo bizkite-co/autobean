@@ -12,6 +12,13 @@ from src.models.amount import Amount
 from src.models.transaction import Posting, Transaction
 
 
+PLAID_ENVIRONMENTS = {
+    "sandbox": "https://sandbox.plaid.com",
+    "development": "https://development.plaid.com",
+    "production": "https://production.plaid.com",
+}
+
+
 class PlaidClientFactory:
     @staticmethod
     def create_client(
@@ -19,9 +26,10 @@ class PlaidClientFactory:
         secret: str,
         environment: str = "sandbox",
     ) -> PlaidApi:
-        configuration = Configuration(
-            host=environment,
-        )
+        host = PLAID_ENVIRONMENTS.get(environment)
+        if not host:
+            raise ValueError(f"Unknown Plaid environment: {environment!r}")
+        configuration = Configuration(host=host)
         configuration.api_key = {
             "clientId": client_id,
             "secret": secret,

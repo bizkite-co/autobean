@@ -11,7 +11,17 @@ cdk.out/
 
 # Environment
 .env
-.envrc
+uat.env
+prod.env
+
+# Local data
+.autobean/
+
+# Config with access tokens
+config/
+
+# Generated ledger files
+ledger/2026/
 
 # OS
 .DS_Store
