@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 import boto3
 
+from src.adapters.beancount_target import format_transactions
 from src.adapters.cursor_store import S3CursorStore
 from src.adapters.dedup_store import S3DedupStore
 from src.adapters.plaid_source import PlaidClientFactory
@@ -31,15 +32,27 @@ def handler(event: dict, context: object) -> dict[str, str]:
         plaid_client=client,
         cursor_store=S3CursorStore(bucket=LEDGER_BUCKET, prefix="plaid_cursors/", s3_client=s3),
         dedup_store=S3DedupStore(bucket=LEDGER_BUCKET, prefix="dedup/", s3_client=s3),
-        s3_client=s3,
-        ledger_bucket=LEDGER_BUCKET,
     )
 
     results = orchestrator.sync_all(plaid_creds.get("accounts", []))
 
+    total_added = 0
+    for result in results:
+        entries = result.new_transactions + result.modified_transactions
+        if entries:
+            journal = format_transactions(entries)
+            key = f"ledger/{datetime.now(timezone.utc).strftime('%Y/%m/%d')}/{result.access_token}.beancount"
+            s3.put_object(
+                Bucket=LEDGER_BUCKET,
+                Key=key,
+                Body=journal.encode(),
+                ContentType="text/plain",
+            )
+        total_added += len(result.new_transactions)
+
     return {
         "status": "ok",
         "accounts_processed": str(len(results)),
-        "transactions_added": str(sum(r.new_transactions for r in results)),
+        "transactions_added": str(total_added),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }

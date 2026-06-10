@@ -1,6 +1,5 @@
-import json
 from datetime import date
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import MagicMock
 
 from src.orchestrator.sync import PlaidSyncOrchestrator
 
@@ -36,14 +35,10 @@ def test_orchestrator_sync_one_account() -> None:
     dedup_store = MagicMock()
     dedup_store.get_processed_ids.return_value = set()
 
-    s3_mock = MagicMock()
-
     orch = PlaidSyncOrchestrator(
         plaid_client=plaid_mock,
         cursor_store=cursor_store,
         dedup_store=dedup_store,
-        s3_client=s3_mock,
-        ledger_bucket="test-bucket",
     )
 
     results = orch.sync_all([
@@ -52,13 +47,14 @@ def test_orchestrator_sync_one_account() -> None:
 
     assert len(results) == 1
     assert results[0].access_token == "token_abc"
-    assert results[0].new_transactions == 1
+    assert len(results[0].new_transactions) == 1
+    assert len(results[0].modified_transactions) == 0
+    assert len(results[0].removed_ids) == 0
     assert results[0].cursor == "cursor_next"
 
     cursor_store.get_cursor.assert_called_once_with("token_abc")
     cursor_store.save_cursor.assert_called_once_with("token_abc", "cursor_next")
     dedup_store.mark_processed.assert_called_once_with("token_abc", {"txn_1"})
-    s3_mock.put_object.assert_called_once()
 
 
 def test_orchestrator_dedup_filters_known() -> None:
@@ -77,22 +73,17 @@ def test_orchestrator_dedup_filters_known() -> None:
     dedup_store = MagicMock()
     dedup_store.get_processed_ids.return_value = {"txn_1"}
 
-    s3_mock = MagicMock()
-
     orch = PlaidSyncOrchestrator(
         plaid_client=plaid_mock,
         cursor_store=cursor_store,
         dedup_store=dedup_store,
-        s3_client=s3_mock,
-        ledger_bucket="test-bucket",
     )
 
     results = orch.sync_all([
         {"access_token": "token_abc", "account_ids": {"plaid_acc_1": "Assets:Bank:Checking"}},
     ])
 
-    assert results[0].new_transactions == 0
-    s3_mock.put_object.assert_not_called()
+    assert len(results[0].new_transactions) == 0
 
 
 def test_orchestrator_handles_removed() -> None:
@@ -111,22 +102,19 @@ def test_orchestrator_handles_removed() -> None:
     dedup_store = MagicMock()
     dedup_store.get_processed_ids.return_value = {"txn_1", "txn_2"}
 
-    s3_mock = MagicMock()
-
     orch = PlaidSyncOrchestrator(
         plaid_client=plaid_mock,
         cursor_store=cursor_store,
         dedup_store=dedup_store,
-        s3_client=s3_mock,
-        ledger_bucket="test-bucket",
     )
 
     results = orch.sync_all([
         {"access_token": "token_abc", "account_ids": {"plaid_acc_1": "Assets:Bank:Checking"}},
     ])
 
-    assert results[0].new_transactions == 0
-    assert results[0].removed_transactions == 1
+    assert len(results[0].new_transactions) == 0
+    assert len(results[0].removed_ids) == 1
+    assert results[0].removed_ids == ["txn_1"]
     dedup_store.remove_ids.assert_called_once_with("token_abc", {"txn_1"})
 
 
@@ -159,14 +147,10 @@ def test_orchestrator_multiple_accounts() -> None:
     dedup_store = MagicMock()
     dedup_store.get_processed_ids.return_value = set()
 
-    s3_mock = MagicMock()
-
     orch = PlaidSyncOrchestrator(
         plaid_client=plaid_mock,
         cursor_store=cursor_store,
         dedup_store=dedup_store,
-        s3_client=s3_mock,
-        ledger_bucket="test-bucket",
     )
 
     results = orch.sync_all([
@@ -176,9 +160,9 @@ def test_orchestrator_multiple_accounts() -> None:
 
     assert len(results) == 2
     assert results[0].access_token == "token_a"
-    assert results[0].new_transactions == 1
+    assert len(results[0].new_transactions) == 1
     assert results[1].access_token == "token_b"
-    assert results[1].new_transactions == 1
+    assert len(results[1].new_transactions) == 1
     assert cursor_store.get_cursor.call_count == 2
     assert cursor_store.save_cursor.call_count == 2
     assert dedup_store.mark_processed.call_count == 2

@@ -1,8 +1,6 @@
 option "title" "AutoBean Ledger"
 option "operating_currency" "USD"
 
-include "config.py"
-
 ;; -----------------------------------------------------------
 ;; Chart of Accounts — skeleton
 ;; -----------------------------------------------------------
@@ -12,6 +10,10 @@ include "config.py"
 1941-01-01 open Assets:Bank:Savings         USD
 1941-01-01 open Assets:CreditCards:Chase    USD
 1941-01-01 open Assets:CreditCards:Amex     USD
+1941-01-01 open Assets:Plaid                USD
+
+;; Expenses (placeholder mapping for plaid sync testing)
+1941-01-01 open Expenses:Placeholder        USD
 
 ;; Liabilities
 1941-01-01 open Liabilities:Loans           USD
