@@ -10,3 +10,11 @@ help: ## Display this help screen
 
 synth: ## Synth the CDK
 	@cdk synth
+
+test: ## Run tests
+	@uv run pytest
+
+lint: ## Type-check with mypy
+	@uv run mypy src/ tests/
+
+

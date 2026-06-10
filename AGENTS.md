@@ -20,13 +20,16 @@ uv sync --extra dev    # installs all deps including dev (CDK, pytest)
 
 | Action | Command |
 |---|---|
-| Run tests | `pytest` (testpaths = `tests/`) |
+| Run tests | `make test` or `pytest` |
+| Type-check | `make lint` or `mypy src/ tests/` |
 | CDK synth | `make synth` or `cdk synth` |
 | Single test | `pytest tests/test_foo.py::test_bar -v` |
 | Validate beancount | `bean-check ledger/main.beancount` |
 | CLI — Plaid sync | `abean plaid` |
+| CLI — Import CSV | `abean import chase <file>` or `abean import amex <file>` |
+| CLI — Run all | `abean run` (Plaid + inbox CSVs) |
 
-Type checking: `mypy src/ tests/` after setup (37 source files pass).
+Type checking: `mypy src/ tests/` (37 source files pass).
 Lint and formatter not yet configured.
 
 ## Project structure
@@ -39,14 +42,15 @@ Lint and formatter not yet configured.
 | `src/adapters/` | Protocol-based source/target adapter interfaces |
 | `src/fetcher/` | Plaid sync Lambda + Beancount journal adapter |
 | `src/invoice/` | Invoice PDF generation + SES delivery Lambda |
-| `src/importers/` | Bank CSV→Beancount importers (Chase, Amex) — stubs |
+| `src/importers/` | Bank CSV→Beancount importers (Chase, Amex) |
 | `ledger/` | Beancount journal files (`main.beancount` is tracked; `*.beancount` gitignored) |
+| `inbox/` | Drop CSV files here for `abean run` to auto-import and remove |
 | `templates/` | Jinja2 HTML/CSS for invoice PDFs |
 | `app.py` | CDK app entrypoint (synths both stacks) |
 
 ## State
 
-Early-stage project. Phase 0 (tooling + domain models) is in progress. Many modules are stubs raising `NotImplementedError` or containing `# TODO` placeholders.
+Phase 0-3 (tooling, domain models, Plaid sync, CSV import) is complete. Phase 4 (invoice pipeline) is next.
 
 **Architecture**: All data flows through Pydantic domain models (`src/models/`). Sources/targets implement Protocol interfaces from `src/adapters/protocols.py`. Transforms between layers are pure functions.
 
@@ -59,6 +63,6 @@ Early-stage project. Phase 0 (tooling + domain models) is in progress. Many modu
 
 ## Beancount
 
-- `ledger/config.py` is the `bean-extract` import config (empty; Phase 3).
+- `ledger/config.py` is the `bean-extract` import config (empty; Phase 3 — primary workflow is via `abean import`).
 - `bean-extract config.py <csv>` is the manual import workflow.
 - Accounts use Beancount-style `Assets:Bank:Checking`, `Expenses:Food:Dining`, etc.
