@@ -1,0 +1,194 @@
+import json
+import subprocess
+from email import message_from_string
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+from pydantic import ValidationError
+
+from src.invoice.handler import handler
+from src.invoice.models import Invoice
+
+PDF = b"%PDF-1.4 test"
+
+
+def _event(**overrides: object) -> dict:
+    payload: dict[str, object] = {
+        "invoice_id": "1061",
+        "client_name": "Higginbotham",
+        "client_email": "ap@higginbotham.com",
+        "issue_date": "2026-09-30",
+        "due_date": "2026-10-29",
+        "line_items": [{"description": "Retainer fee", "unit_price": "2000.00"}],
+        "pay_url": "https://bizkite.net/pay/1061",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _clients() -> tuple[MagicMock, MagicMock, MagicMock]:
+    s3 = MagicMock()
+    ses = MagicMock()
+    ses.send_raw_email.return_value = {"MessageId": "msg-1"}
+
+    def client(service: str) -> MagicMock:
+        return {"s3": s3, "ses": ses}[service]
+
+    return s3, ses, MagicMock(side_effect=client)
+
+
+def test_handler_stores_pdf_and_sends_raw_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.setenv("INVOICE_FROM_EMAIL", "billing@bizkite.net")
+    s3, ses, boto = _clients()
+
+    with (
+        patch("src.invoice.handler.boto3.client", boto),
+        patch("src.invoice.handler.generate_invoice_pdf", return_value=PDF) as generate,
+    ):
+        result = handler(_event(), None)
+
+    invoice = generate.call_args.args[0]
+    assert isinstance(invoice, Invoice)
+    assert invoice.invoice_id == "1061"
+    assert generate.call_args.args[1] == "templates"
+    s3.put_object.assert_called_once_with(
+        Bucket="invoices-test",
+        Key="invoices/2026-09-30/1061.pdf",
+        Body=PDF,
+        ContentType="application/pdf",
+    )
+    sent = ses.send_raw_email.call_args.kwargs
+    assert sent["Source"] == "billing@bizkite.net"
+    assert sent["Destinations"] == ["ap@higginbotham.com"]
+    parsed = message_from_string(sent["RawMessage"]["Data"])
+    assert parsed["Subject"] == "Invoice 1061"
+    assert parsed["To"] == "ap@higginbotham.com"
+    attachment = next(part for part in parsed.walk() if part.get_content_type() == "application/pdf")
+    assert attachment.get_payload(decode=True) == PDF
+    assert attachment.get_filename() == "invoice-1061.pdf"
+    body_part = parsed.get_payload(0)
+    assert not isinstance(body_part, str)
+    body = body_part.get_payload()
+    assert isinstance(body, str)
+    assert "https://bizkite.net/pay/1061" in body
+    assert "2000.00" in body
+    assert result == {
+        "status": "ok",
+        "invoice_id": "1061",
+        "key": "invoices/2026-09-30/1061.pdf",
+        "message_id": "msg-1",
+    }
+
+
+def test_handler_accepts_api_gateway_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.setenv("INVOICE_FROM_EMAIL", "billing@bizkite.net")
+    s3, ses, boto = _clients()
+    event = {"body": json.dumps({"invoice": _event()})}
+
+    with (
+        patch("src.invoice.handler.boto3.client", boto),
+        patch("src.invoice.handler.generate_invoice_pdf", return_value=PDF),
+    ):
+        result = handler(event, None)
+
+    assert result["key"] == "invoices/2026-09-30/1061.pdf"
+    assert ses.send_raw_email.call_args.kwargs["Destinations"] == ["ap@higginbotham.com"]
+    s3.put_object.assert_called_once()
+
+
+def test_handler_accepts_eventbridge_detail(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.setenv("INVOICE_FROM_EMAIL", "billing@bizkite.net")
+    _s3, ses, boto = _clients()
+    event = {"detail": _event(client_email="", bill_to={"name": "Higginbotham", "email": "ap@higginbotham.com"})}
+
+    with (
+        patch("src.invoice.handler.boto3.client", boto),
+        patch("src.invoice.handler.generate_invoice_pdf", return_value=PDF) as generate,
+    ):
+        handler(event, None)
+
+    assert generate.call_args.args[0].bill_to.email == "ap@higginbotham.com"
+    assert ses.send_raw_email.call_args.kwargs["Destinations"] == ["ap@higginbotham.com"]
+
+
+def test_handler_uses_template_dir_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.setenv("INVOICE_FROM_EMAIL", "billing@bizkite.net")
+    monkeypatch.setenv("INVOICE_TEMPLATE_DIR", "/opt/templates")
+    _s3, _ses, boto = _clients()
+
+    with (
+        patch("src.invoice.handler.boto3.client", boto),
+        patch("src.invoice.handler.generate_invoice_pdf", return_value=PDF) as generate,
+    ):
+        handler(_event(), None)
+
+    assert generate.call_args.args[1] == "/opt/templates"
+
+
+def test_missing_email_does_not_store_or_send(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.setenv("INVOICE_FROM_EMAIL", "billing@bizkite.net")
+    s3, ses, boto = _clients()
+
+    with (
+        patch("src.invoice.handler.boto3.client", boto),
+        patch("src.invoice.handler.generate_invoice_pdf", return_value=PDF) as generate,
+        pytest.raises(ValueError, match="no client email"),
+    ):
+        handler(_event(client_email=""), None)
+
+    generate.assert_not_called()
+    s3.put_object.assert_not_called()
+    ses.send_raw_email.assert_not_called()
+
+
+def test_invalid_invoice_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.setenv("INVOICE_FROM_EMAIL", "billing@bizkite.net")
+    with pytest.raises(ValidationError):
+        handler({"invoice_id": "1061"}, None)
+
+
+def test_handler_renders_a_real_pdf(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.setenv("INVOICE_FROM_EMAIL", "billing@bizkite.net")
+    monkeypatch.setenv("INVOICE_TEMPLATE_DIR", str(Path(__file__).resolve().parents[1] / "templates"))
+    s3, ses, boto = _clients()
+
+    with patch("src.invoice.handler.boto3.client", boto):
+        result = handler(_event(), None)
+
+    stored = s3.put_object.call_args.kwargs["Body"]
+    assert stored.startswith(b"%PDF")
+    parsed = message_from_string(ses.send_raw_email.call_args.kwargs["RawMessage"]["Data"])
+    attachment = next(part for part in parsed.walk() if part.get_content_type() == "application/pdf")
+    sent_pdf = attachment.get_payload(decode=True)
+    assert sent_pdf == stored
+    text = " ".join(_pdf_text(stored).split())
+    assert "1061" in text
+    assert "Higginbotham" in text
+    assert "Retainer fee" in text
+    assert "$2,000.00" in text
+    assert result["message_id"] == "msg-1"
+
+
+def _pdf_text(pdf: bytes) -> str:
+    completed = subprocess.run(
+        ["pdftotext", "-layout", "-", "-"],
+        input=pdf,
+        capture_output=True,
+        check=True,
+    )
+    return completed.stdout.decode()
+
+
+def test_missing_from_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
+    monkeypatch.delenv("INVOICE_FROM_EMAIL", raising=False)
+    with pytest.raises(KeyError, match="INVOICE_FROM_EMAIL"):
+        handler(_event(), None)
