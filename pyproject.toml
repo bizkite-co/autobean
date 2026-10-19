@@ -13,6 +13,7 @@ dependencies = [
     "click>=8.1",
     "rich>=13.0",
     "rich-click>=1.7",
+    "textual>=8.2.8",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +27,10 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[project.scripts]
+ab = "src.cli.main:main"
+abean = "src.cli.main:main"
 
 [tool.uv]
 package = true

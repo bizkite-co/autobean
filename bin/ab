@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir="$(cd "$(dirname "$0")/.." && pwd)"
+python="${dir}/.venv/bin/python"
+if [[ ! -x "$python" ]]; then
+  python=python3
+fi
+export PYTHONPATH="${dir}${PYTHONPATH:+:$PYTHONPATH}"
+exec "$python" -c '
+import sys
+from src.cli.main import cli
+sys.argv[0] = "ab"
+cli()
+' "$@"
