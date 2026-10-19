@@ -23,6 +23,7 @@ def test_invoice_function_is_a_container_image() -> None:
     assert props["MemorySize"] == 1024
     variables = props["Environment"]["Variables"]
     assert "INVOICE_BUCKET" in variables
+    assert variables["INVOICE_FROM_EMAIL"] == "mark@bizkite.net"
     assert variables["INVOICE_TEMPLATE_DIR"] == "templates"
 
 
@@ -34,3 +35,4 @@ def test_dockerfile_has_the_lambda_runtime_and_render_deps() -> None:
     assert "COPY src" in text
     assert "COPY templates" in text
     assert 'CMD ["src.invoice.handler.handler"]' in text
+    assert "ENV INVOICE_FROM_EMAIL=mark@bizkite.net" in text
