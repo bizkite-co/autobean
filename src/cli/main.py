@@ -8,10 +8,14 @@ from typing import Any, cast
 import rich_click as click
 from rich.box import Box
 
-# Register a no-border box for borderless help output
 import rich.box as rich_box_module
-rich_box_module.EMPTY = Box('    \n    \n    \n    \n    \n    \n    \n    \n')  # type: ignore[attr-defined]
+from src.adapters.plaid_source import PlaidClientFactory
+from src.cli.console import console
+from src.cli.stores import LocalCursorStore, LocalDedupStore
+from src.orchestrator.sync import PlaidSyncOrchestrator, SyncResult
 
+# Register a no-border box for borderless help output
+rich_box_module.EMPTY = Box("    \n    \n    \n    \n    \n    \n    \n    \n")  # type: ignore[attr-defined]
 click.rich_click.STYLE_OPTIONS_PANEL_BOX = "EMPTY"
 click.rich_click.STYLE_COMMANDS_PANEL_BOX = "EMPTY"
 click.rich_click.STYLE_ERRORS_PANEL_BOX = "EMPTY"
@@ -19,19 +23,14 @@ click.rich_click.STYLE_OPTIONS_PANEL_PADDING = (0, 0)
 click.rich_click.STYLE_COMMANDS_PANEL_PADDING = (0, 0)
 click.rich_click.MAX_WIDTH = 88
 
-from src.adapters.plaid_source import PlaidClientFactory
-from src.cli.console import console
-from src.cli.stores import LocalCursorStore, LocalDedupStore
-from src.orchestrator.sync import PlaidSyncOrchestrator, SyncResult
-
 LEDGER_DIR = Path("ledger")
 CONFIG_PATH = Path("config/accounts.json")
 DATA_DIR = ".autobean"
 
 
 def _parse_csv(source: str, filepath: str) -> list[Any]:
-    from src.importers.chase import parse_chase_csv
     from src.importers.amex import parse_amex_csv
+    from src.importers.chase import parse_chase_csv
 
     parsers = {"chase": parse_chase_csv, "amex": parse_amex_csv}
     parser = parsers.get(source)
@@ -49,10 +48,11 @@ def _parse_csv(source: str, filepath: str) -> list[Any]:
 
 def _write_csv_journal(source: str, transactions: list[Any]) -> str:
     import datetime as dt
+
     from src.adapters.beancount_target import format_transactions
 
     journal = format_transactions(transactions)
-    date_str = dt.datetime.now(dt.timezone.utc).strftime("%Y/%m/%d")
+    date_str = dt.datetime.now(dt.UTC).strftime("%Y/%m/%d")
     key = f"{date_str}/{source}.beancount"
     path = LEDGER_DIR / key
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,18 +62,29 @@ def _write_csv_journal(source: str, transactions: list[Any]) -> str:
 
 def _detect_csv_source(filepath: Path) -> str | None:
     import csv
+
     with open(filepath, newline="") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
             return None
         headers = {h.strip() for h in reader.fieldnames}
 
-        from src.importers.chase import _CREDIT_HEADERS, _CHECKING_HEADERS, _CHECKING_SHORT_HEADERS
-        from src.importers.amex import _STANDARD_HEADERS, _DETAILED_HEADERS, _NEW2_HEADERS
+        from src.importers.amex import (
+            _DETAILED_HEADERS,
+            _NEW2_HEADERS,
+            _STANDARD_HEADERS,
+        )
+        from src.importers.chase import (
+            _CHECKING_HEADERS,
+            _CHECKING_SHORT_HEADERS,
+            _CREDIT_HEADERS,
+        )
 
         if _CREDIT_HEADERS.issubset(headers):
             return "chase"
-        if _CHECKING_HEADERS.issubset(headers) or _CHECKING_SHORT_HEADERS.issubset(headers):
+        if _CHECKING_HEADERS.issubset(headers) or _CHECKING_SHORT_HEADERS.issubset(
+            headers
+        ):
             return "chase"
         if _STANDARD_HEADERS.issubset(headers):
             return "amex"
@@ -91,7 +102,7 @@ def _load_accounts() -> list[dict[str, Any]]:
         console.print("Create a JSON file with an 'accounts' array.", style="info")
         sys.exit(1)
     data: dict[str, Any] = json.loads(CONFIG_PATH.read_text())
-    return cast(list[dict[str, Any]], data.get("accounts", []))
+    return cast("list[dict[str, Any]]", data.get("accounts", []))
 
 
 def _run_plaid_sync() -> None:
@@ -100,7 +111,10 @@ def _run_plaid_sync() -> None:
     environment = os.environ.get("PLAID_ENVIRONMENT", "sandbox")
 
     if not client_id or not secret:
-        console.print("Set [warning]PLAID_CLIENT_ID[/] and [warning]PLAID_SECRET[/] environment variables.", style="error")
+        console.print(
+            "Set [warning]PLAID_CLIENT_ID[/] and [warning]PLAID_SECRET[/] environment variables.",
+            style="error",
+        )
         sys.exit(1)
 
     client = PlaidClientFactory.create_client(
@@ -128,19 +142,27 @@ def _run_plaid_sync() -> None:
         console.print(f"Syncing [info]{token}[/]...")
 
         account_ids = account.get("account_ids", {})
-        result = orchestrator.sync_all([{
-            "access_token": token,
-            "account_ids": account_ids,
-        }])[0]
+        result = orchestrator.sync_all(
+            [
+                {
+                    "access_token": token,
+                    "account_ids": account_ids,
+                }
+            ]
+        )[0]
 
         if result.new_transactions:
             path = _write_ledger(result)
-            console.print(f"  [success]+{len(result.new_transactions)} new[/], {len(result.modified_transactions)} modified → [dim]{path}[/]")
+            console.print(
+                f"  [success]+{len(result.new_transactions)} new[/], {len(result.modified_transactions)} modified → [dim]{path}[/]"
+            )
         elif result.modified_transactions:
             path = _write_ledger(result)
-            console.print(f"  {len(result.modified_transactions)} modified → [dim]{path}[/]")
+            console.print(
+                f"  {len(result.modified_transactions)} modified → [dim]{path}[/]"
+            )
         else:
-            console.print(f"  No new transactions.", style="dim")
+            console.print("  No new transactions.", style="dim")
 
 
 @click.group(invoke_without_command=True)
@@ -159,6 +181,7 @@ def plaid() -> None:
 
 def _write_ledger(result: SyncResult) -> str:
     import datetime as dt
+
     from src.adapters.beancount_target import format_transactions
 
     entries = result.new_transactions + result.modified_transactions
@@ -166,7 +189,7 @@ def _write_ledger(result: SyncResult) -> str:
         return ""
 
     journal = format_transactions(entries)
-    date_str = dt.datetime.now(dt.timezone.utc).strftime("%Y/%m/%d")
+    date_str = dt.datetime.now(dt.UTC).strftime("%Y/%m/%d")
     key = f"{date_str}/{_sanitize_token(result.access_token)}.beancount"
     path = LEDGER_DIR / key
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -206,12 +229,17 @@ def run() -> None:
     for csv_file in csv_files:
         source = _detect_csv_source(csv_file)
         if source is None:
-            console.print(f"  Skipping [warning]{csv_file.name}[/] — unrecognized format.", style="dim")
+            console.print(
+                f"  Skipping [warning]{csv_file.name}[/] — unrecognized format.",
+                style="dim",
+            )
             continue
         console.print(f"  Importing [info]{source}[/]: [dim]{csv_file.name}[/]")
         transactions = _parse_csv(source, str(csv_file))
         path = _write_csv_journal(source, transactions)
-        console.print(f"    [success]+{len(transactions)} transactions[/] → [dim]{path}[/]")
+        console.print(
+            f"    [success]+{len(transactions)} transactions[/] → [dim]{path}[/]"
+        )
         csv_file.unlink()
         console.print(f"    Removed [dim]{csv_file.name}[/] from inbox.")
 
@@ -223,7 +251,9 @@ def check() -> None:
     if not ledger_file.exists():
         console.print(f"Ledger not found: [warning]{ledger_file}[/]", style="error")
         sys.exit(1)
-    result = subprocess.run(["bean-check", str(ledger_file)], capture_output=True, text=True)
+    result = subprocess.run(
+        ["bean-check", str(ledger_file)], capture_output=True, text=True
+    )
     if result.returncode == 0:
         console.print("Ledger is valid.", style="success")
     else:
@@ -232,5 +262,21 @@ def check() -> None:
         sys.exit(result.returncode)
 
 
+@cli.command()
+def tui() -> None:
+    """Open the Autobean terminal UI."""
+    from src.cli.tui import AutobeanApp
+
+    AutobeanApp().run()
+
+
+def main() -> None:
+    """Console script for `ab` and `abean`."""
+    prog = Path(sys.argv[0]).name
+    if prog not in {"ab", "abean"}:
+        prog = "ab"
+    cli(prog_name=prog)
+
+
 if __name__ == "__main__":
-    cli()
+    main()

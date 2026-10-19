@@ -1,0 +1,47 @@
+import asyncio
+from io import StringIO
+from unittest.mock import MagicMock, patch
+
+from click.testing import CliRunner
+from rich.console import Console
+from textual.widgets import Static
+
+from src.cli.main import cli
+from src.cli.tui import AutobeanApp
+
+
+def _plain(widget: Static) -> str:
+    buffer = StringIO()
+    console = Console(width=100, file=buffer)
+    console.print(widget.content)
+    return buffer.getvalue()
+
+
+def test_ab_help_lists_tui() -> None:
+    result = CliRunner().invoke(cli, ["--help"])
+    assert result.exit_code == 0
+    assert "tui" in result.output
+    assert "plaid" in result.output
+
+
+def test_tui_command_runs_the_app() -> None:
+    app = MagicMock()
+    with patch("src.cli.tui.AutobeanApp", return_value=app):
+        result = CliRunner().invoke(cli, ["tui"])
+    assert result.exit_code == 0
+    app.run.assert_called_once_with()
+
+
+def test_tui_shows_commands_and_from_address() -> None:
+    async def run() -> None:
+        app = AutobeanApp()
+        async with app.run_test() as pilot:
+            commands = _plain(app.query_one("#commands", Static))
+            invoice = _plain(app.query_one("#invoice", Static))
+            assert "ab plaid" in commands
+            assert "ab import" in commands
+            assert "ab tui" in commands
+            assert "mark@bizkite.net" in invoice
+            await pilot.press("q")
+
+    asyncio.run(run())
