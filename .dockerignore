@@ -1,0 +1,15 @@
+.git
+.venv
+venv
+node_modules
+cdk.out
+.task-agent
+**/__pycache__
+**/*.pyc
+tests
+docs
+ledger
+inbox
+**/.env
+uat.env
+prod.env

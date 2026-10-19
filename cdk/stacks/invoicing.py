@@ -1,7 +1,7 @@
+from typing import Any
+
 import aws_cdk as cdk
 from aws_cdk import Duration, Stack
-from aws_cdk import aws_events as events
-from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
@@ -9,7 +9,7 @@ from constructs import Construct
 
 
 class InvoicingStack(Stack):
-    def __init__(self, scope: Construct, id_: str, **kwargs):
+    def __init__(self, scope: Construct, id_: str, **kwargs: Any) -> None:
         super().__init__(scope, id_, **kwargs)
 
         invoice_bucket = s3.Bucket(
@@ -17,16 +17,15 @@ class InvoicingStack(Stack):
             "InvoiceStorage",
         )
 
-        invoice_func = lambda_.Function(
+        invoice_func = lambda_.DockerImageFunction(
             self,
             "InvoiceGenerator",
-            runtime=lambda_.Runtime.PYTHON_3_12,
-            handler="src.invoice.handler.handler",
-            code=lambda_.Code.from_asset("src"),
+            code=lambda_.DockerImageCode.from_image_asset("."),
             timeout=Duration.minutes(2),
-            memory_size=256,
+            memory_size=1024,
             environment={
                 "INVOICE_BUCKET": invoice_bucket.bucket_name,
+                "INVOICE_TEMPLATE_DIR": "templates",
             },
         )
 
