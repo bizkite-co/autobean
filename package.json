@@ -1,0 +1,9 @@
+{
+  "name": "autobean",
+  "private": true,
+  "description": "Nunjucks renderer for invoice PDFs",
+  "dependencies": {
+    "markdown-it": "^14.1.0",
+    "nunjucks": "^3.2.4"
+  }
+}

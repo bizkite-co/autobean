@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Invoice {{ invoice.invoice_id }}</title>
+  <link rel="stylesheet" href="invoice.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>INVOICE</h1>
+      {% if invoice.issuer %}
+      <p class="issuer-name">{{ invoice.issuer.name }}</p>
+      {% for line in invoice.issuer.address_lines %}
+      <p>{{ line }}</p>
+      {% endfor %}
+      {% endif %}
+    </div>
+    {% if invoice.issuer %}
+    <div class="contact">
+      {% if invoice.issuer.email %}<p>{{ invoice.issuer.email }}</p>{% endif %}
+      {% if invoice.issuer.phone %}<p>{{ invoice.issuer.phone }}</p>{% endif %}
+      {% if invoice.issuer.website %}<p>{{ invoice.issuer.website }}</p>{% endif %}
+    </div>
+    {% endif %}
+  </header>
+
+  <section class="band">
+    <h2>Bill to</h2>
+    {% if invoice.bill_to %}
+    <p class="who">{{ invoice.bill_to.name }}</p>
+    {% for line in invoice.bill_to.address_lines %}
+    <p>{{ line }}</p>
+    {% endfor %}
+    {% if invoice.bill_to.email %}<p>{{ invoice.bill_to.email }}</p>{% endif %}
+    {% else %}
+    <p class="who">{{ invoice.client_name }}</p>
+    {% if invoice.client_email %}<p>{{ invoice.client_email }}</p>{% endif %}
+    {% endif %}
+
+    <h2>Invoice details</h2>
+    <p>Invoice no.: {{ invoice.invoice_id }}</p>
+    <p>Invoice date: {{ invoice.issue_date | usdate }}</p>
+    <p>Due date: {{ invoice.due_date | usdate }}</p>
+  </section>
+
+  <table>
+    <colgroup>
+      <col class="col-num">
+      <col class="col-date">
+      <col class="col-product">
+      <col class="col-desc">
+      <col class="col-qty">
+      <col class="col-money">
+      <col class="col-money">
+    </colgroup>
+    <thead>
+      <tr>
+        <th class="num">#</th>
+        <th>Date</th>
+        <th>Product or service</th>
+        <th>Description</th>
+        <th class="qty">Qty</th>
+        <th class="money">Rate</th>
+        <th class="money">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in invoice.line_items %}
+      <tr>
+        <td class="num">{{ loop.index }}.</td>
+        <td>{{ item.service_date | usdate }}</td>
+        <td class="product">{{ item.product }}</td>
+        <td class="desc">{{ item.description | markdown }}</td>
+        <td class="qty">{{ item.quantity | qty }}</td>
+        <td class="money">{{ item.unit_price | money }}</td>
+        <td class="money">{{ item.total | money }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <p class="totals"><span>Total</span> <strong>{{ invoice.subtotal | money }}</strong></p>
+
+  <h2>Ways to pay</h2>
+  {% if invoice.payment_methods %}
+  <ul class="pay-methods">
+    {% for method in invoice.payment_methods %}
+    <li>{{ method }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if invoice.notes %}
+  <h2>Note to customer</h2>
+  <p>{{ invoice.notes }}</p>
+  {% endif %}
+
+  {% if invoice.pay_url %}
+  <p class="pay-wrap"><a class="pay" href="{{ invoice.pay_url }}">View and pay</a></p>
+  {% endif %}
+</body>
+</html>

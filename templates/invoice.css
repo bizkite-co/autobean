@@ -1,73 +1,138 @@
 @page {
   size: letter;
-  margin: 1in;
+  margin: 0.55in 0.6in;
 }
 
 body {
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  font-size: 12pt;
-  color: #333;
-}
-
-.invoice {
-  max-width: 7in;
-  margin: 0 auto;
-}
-
-header {
-  text-align: right;
-  border-bottom: 2px solid #333;
-  padding-bottom: 0.5em;
-  margin-bottom: 1em;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 10pt;
+  color: #222;
+  line-height: 1.35;
 }
 
 h1 {
-  font-size: 24pt;
+  margin: 0 0 0.4em;
+  color: #1a73c7;
+  font-size: 16pt;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+}
+
+h2 {
+  margin: 0.9em 0 0.25em;
+  font-size: 11pt;
+}
+
+p {
   margin: 0;
 }
 
-.invoice-id {
-  font-size: 10pt;
-  color: #666;
-}
-
-.details {
+.top {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 1.5em;
+  align-items: flex-start;
+}
+
+.issuer-name {
+  font-weight: 700;
+}
+
+.contact {
+  text-align: left;
+  color: #444;
+  padding-top: 2.1em;
+}
+
+.band {
+  background: #e7eef5;
+  padding: 14px 16px 16px;
+  margin: 18px 0 22px;
+}
+
+.who {
+  font-weight: 700;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  margin-bottom: 1em;
+  table-layout: fixed;
 }
 
 th {
-  background: #f5f5f5;
   text-align: left;
-  padding: 0.5em;
-  border-bottom: 2px solid #333;
+  font-weight: 600;
+  font-size: 9pt;
+  border-bottom: 1px solid #ccc;
+  padding: 4px 6px 6px 0;
 }
 
 td {
-  padding: 0.5em;
+  vertical-align: top;
+  padding: 10px 8px 10px 0;
   border-bottom: 1px solid #ddd;
 }
 
-td:last-child,
-td:nth-last-child(2) {
-  text-align: right;
+.col-num { width: 0.32in; }
+.col-date { width: 0.7in; }
+.col-product { width: 1.15in; }
+.col-desc { width: 3.15in; }
+.col-qty { width: 0.4in; }
+.col-money { width: 0.85in; }
+
+.num {
+  width: 0.35in;
 }
 
-.total {
+.qty,
+.money {
   text-align: right;
-  font-size: 14pt;
-  margin-top: 1em;
+  white-space: nowrap;
 }
 
-.notes {
-  margin-top: 2em;
+.product {
+  font-weight: 700;
+}
+
+.desc p,
+.desc h1,
+.desc ul {
+  margin: 0 0 0.35em;
+  color: #222;
+  letter-spacing: 0;
   font-size: 10pt;
-  color: #666;
+  font-weight: 400;
+}
+
+.desc ul {
+  padding-left: 1.1em;
+}
+
+.totals {
+  text-align: right;
+  margin-top: 8px;
+}
+
+.totals span {
+  margin-right: 1.5em;
+  font-size: 9pt;
+}
+
+.pay-methods {
+  margin: 0.2em 0 0;
+  padding-left: 1.1em;
+}
+
+.pay-wrap {
+  margin-top: 1.4em;
+}
+
+a.pay {
+  display: inline-block;
+  background: #1a73c7;
+  color: #fff;
+  text-decoration: none;
+  padding: 10px 36px;
+  border-radius: 18px;
+  font-weight: 700;
 }
