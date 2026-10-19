@@ -7,6 +7,8 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
+from src.invoice.settings import INVOICE_FROM_EMAIL
+
 
 class InvoicingStack(Stack):
     def __init__(self, scope: Construct, id_: str, **kwargs: Any) -> None:
@@ -25,6 +27,7 @@ class InvoicingStack(Stack):
             memory_size=1024,
             environment={
                 "INVOICE_BUCKET": invoice_bucket.bucket_name,
+                "INVOICE_FROM_EMAIL": INVOICE_FROM_EMAIL,
                 "INVOICE_TEMPLATE_DIR": "templates",
             },
         )
