@@ -5,7 +5,7 @@ def generate_invoice_pdf(invoice: Invoice, template_dir: str = "templates") -> b
     """Render an Invoice to PDF bytes.
 
     Args:
-        invoice: Invoice dataclass with line items, client info, etc.
+        invoice: Invoice model with line items, client info, etc.
         template_dir: Directory containing invoice HTML/CSS templates.
 
     Returns:
