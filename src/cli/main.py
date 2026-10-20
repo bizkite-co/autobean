@@ -5,10 +5,10 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
+import rich.box as rich_box_module
 import rich_click as click
 from rich.box import Box
 
-import rich.box as rich_box_module
 from src.adapters.plaid_source import PlaidClientFactory
 from src.cli.console import console
 from src.cli.stores import LocalCursorStore, LocalDedupStore
@@ -82,9 +82,7 @@ def _detect_csv_source(filepath: Path) -> str | None:
 
         if _CREDIT_HEADERS.issubset(headers):
             return "chase"
-        if _CHECKING_HEADERS.issubset(headers) or _CHECKING_SHORT_HEADERS.issubset(
-            headers
-        ):
+        if _CHECKING_HEADERS.issubset(headers) or _CHECKING_SHORT_HEADERS.issubset(headers):
             return "chase"
         if _STANDARD_HEADERS.issubset(headers):
             return "amex"
@@ -154,13 +152,12 @@ def _run_plaid_sync() -> None:
         if result.new_transactions:
             path = _write_ledger(result)
             console.print(
-                f"  [success]+{len(result.new_transactions)} new[/], {len(result.modified_transactions)} modified → [dim]{path}[/]"
+                f"  [success]+{len(result.new_transactions)} new[/], "
+                f"{len(result.modified_transactions)} modified → [dim]{path}[/]"
             )
         elif result.modified_transactions:
             path = _write_ledger(result)
-            console.print(
-                f"  {len(result.modified_transactions)} modified → [dim]{path}[/]"
-            )
+            console.print(f"  {len(result.modified_transactions)} modified → [dim]{path}[/]")
         else:
             console.print("  No new transactions.", style="dim")
 
@@ -237,9 +234,7 @@ def run() -> None:
         console.print(f"  Importing [info]{source}[/]: [dim]{csv_file.name}[/]")
         transactions = _parse_csv(source, str(csv_file))
         path = _write_csv_journal(source, transactions)
-        console.print(
-            f"    [success]+{len(transactions)} transactions[/] → [dim]{path}[/]"
-        )
+        console.print(f"    [success]+{len(transactions)} transactions[/] → [dim]{path}[/]")
         csv_file.unlink()
         console.print(f"    Removed [dim]{csv_file.name}[/] from inbox.")
 
@@ -251,15 +246,23 @@ def check() -> None:
     if not ledger_file.exists():
         console.print(f"Ledger not found: [warning]{ledger_file}[/]", style="error")
         sys.exit(1)
-    result = subprocess.run(
-        ["bean-check", str(ledger_file)], capture_output=True, text=True
-    )
+    result = subprocess.run(["bean-check", str(ledger_file)], capture_output=True, text=True)
     if result.returncode == 0:
         console.print("Ledger is valid.", style="success")
     else:
         console.print(result.stdout)
         console.print(result.stderr, style="error")
         sys.exit(result.returncode)
+
+
+@cli.command("send-test")
+def send_test() -> None:
+    """Email a sample invoice to the configured test recipient."""
+    from src.invoice.mail import send_test_invoice
+    from src.invoice.settings import INVOICE_TEST_TO_EMAIL
+
+    message_id = send_test_invoice()
+    console.print(f"Sent test invoice to [info]{INVOICE_TEST_TO_EMAIL}[/] [dim]{message_id}[/]")
 
 
 @cli.command()

@@ -41,6 +41,13 @@ p {
   text-align: left;
   color: #444;
   padding-top: 2.1em;
+  flex: 1;
+  padding-left: 0.45in;
+}
+
+.logo {
+  width: 2.2in;
+  height: auto;
 }
 
 .band {

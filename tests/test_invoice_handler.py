@@ -187,6 +187,26 @@ def _pdf_text(pdf: bytes) -> str:
     return completed.stdout.decode()
 
 
+def test_send_test_uses_configured_addresses() -> None:
+    from src.invoice.mail import send_test_invoice
+
+    ses = MagicMock()
+    ses.send_raw_email.return_value = {"MessageId": "msg-test"}
+    with (
+        patch("src.invoice.mail.boto3.client", return_value=ses),
+        patch("src.invoice.mail.generate_invoice_pdf", return_value=b"%PDF-test"),
+    ):
+        message_id = send_test_invoice()
+
+    assert message_id == "msg-test"
+    sent = ses.send_raw_email.call_args.kwargs
+    assert sent["Source"] == "mark@bizkite.net"
+    assert sent["Destinations"] == ["test@bizkite.net"]
+    parsed = message_from_string(sent["RawMessage"]["Data"])
+    assert parsed["To"] == "test@bizkite.net"
+    assert parsed["Subject"] == "Invoice TEST"
+
+
 def test_missing_from_address(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INVOICE_BUCKET", "invoices-test")
     monkeypatch.delenv("INVOICE_FROM_EMAIL", raising=False)
