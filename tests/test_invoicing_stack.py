@@ -25,6 +25,9 @@ def test_invoice_function_is_a_container_image() -> None:
     assert "INVOICE_BUCKET" in variables
     assert variables["INVOICE_FROM_EMAIL"] == "mark@bizkite.net"
     assert variables["INVOICE_MAIL_TRANSPORT"] == "office365"
+    assert variables["INVOICE_GRAPH_TENANT_ID"] == "c88be553-b873-43c6-9680-e8bfc14fe0c8"
+    assert variables["INVOICE_GRAPH_CLIENT_ID"] == "fe87d8b3-74b9-49ca-aa19-ce4dbce1abc6"
+    assert "INVOICE_GRAPH_CLIENT_SECRET" not in variables
     assert variables["INVOICE_TEMPLATE_DIR"] == "templates"
     template.has_resource_properties(
         "AWS::IAM::Policy",
@@ -56,3 +59,4 @@ def test_dockerfile_has_the_lambda_runtime_and_render_deps() -> None:
     assert 'CMD ["src.invoice.handler.handler"]' in text
     assert "ENV INVOICE_FROM_EMAIL=mark@bizkite.net" in text
     assert "ENV INVOICE_MAIL_TRANSPORT=office365" in text
+    assert "ENV INVOICE_GRAPH_CLIENT_ID=fe87d8b3-74b9-49ca-aa19-ce4dbce1abc6" in text

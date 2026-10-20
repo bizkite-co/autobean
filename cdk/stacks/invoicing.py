@@ -7,7 +7,12 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
-from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_MAIL_TRANSPORT
+from src.invoice.settings import (
+    INVOICE_FROM_EMAIL,
+    INVOICE_GRAPH_CLIENT_ID,
+    INVOICE_GRAPH_TENANT_ID,
+    INVOICE_MAIL_TRANSPORT,
+)
 
 
 class InvoicingStack(Stack):
@@ -29,6 +34,8 @@ class InvoicingStack(Stack):
                 "INVOICE_BUCKET": invoice_bucket.bucket_name,
                 "INVOICE_FROM_EMAIL": INVOICE_FROM_EMAIL,
                 "INVOICE_MAIL_TRANSPORT": INVOICE_MAIL_TRANSPORT,
+                "INVOICE_GRAPH_TENANT_ID": INVOICE_GRAPH_TENANT_ID,
+                "INVOICE_GRAPH_CLIENT_ID": INVOICE_GRAPH_CLIENT_ID,
                 "INVOICE_TEMPLATE_DIR": "templates",
             },
         )
