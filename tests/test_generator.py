@@ -83,6 +83,7 @@ def test_html_renders_markdown_and_escapes_text() -> None:
     assert "$2,000.00" in html
     assert "https://bizkite.net/pay/1061" in html
     assert "View and pay" in html
+    assert 'src="sky-kite.png"' in html
     assert "internal-work-id" not in html
 
 

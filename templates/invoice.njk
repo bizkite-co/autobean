@@ -7,7 +7,7 @@
 </head>
 <body>
   <header class="top">
-    <div>
+    <div class="issuer">
       <h1>INVOICE</h1>
       {% if invoice.issuer %}
       <p class="issuer-name">{{ invoice.issuer.name }}</p>
@@ -23,6 +23,7 @@
       {% if invoice.issuer.website %}<p>{{ invoice.issuer.website }}</p>{% endif %}
     </div>
     {% endif %}
+    <img class="logo" src="sky-kite.png" alt="BizKite">
   </header>
 
   <section class="band">

@@ -4,13 +4,14 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.widgets import Footer, Header, Static
 
-from src.invoice.settings import INVOICE_FROM_EMAIL
+from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
 
 COMMANDS = (
     ("plaid", "Sync transactions from Plaid"),
     ("import", "Import a Chase or Amex CSV"),
     ("run", "Sync Plaid and import inbox CSVs"),
     ("check", "Validate the ledger with bean-check"),
+    ("send-test", "Email a sample invoice to the test recipient"),
     ("tui", "Open this terminal UI"),
 )
 
@@ -39,7 +40,10 @@ class AutobeanApp(App[None]):
         yield Static(
             Panel(
                 Text.assemble(
-                    ("Invoices are sent from ", ""), (INVOICE_FROM_EMAIL, "bold")
+                    ("Invoices are sent from ", ""),
+                    (INVOICE_FROM_EMAIL, "bold"),
+                    ("\nTest recipient: ", ""),
+                    (INVOICE_TEST_TO_EMAIL, "bold"),
                 ),
                 title="Invoice",
                 border_style="cyan",
