@@ -102,7 +102,7 @@ def test_format_then_reparse() -> None:
         '1941-01-01 open Expenses:Shopping USD\n'
         '1941-01-01 open Assets:CreditCards:Chase USD\n'
     )
-    entries, errors, options_map = load_string(header + journal)
+    entries, errors, _options_map = load_string(header + journal)
     assert not errors, f"Parse errors: {errors}"
 
     transactions = list(filter_txns(entries))

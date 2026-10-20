@@ -104,15 +104,17 @@ class TestParseAmex:
 
 class TestUnrecognizedFormat:
     def test_chase_raises(self) -> None:
-        from src.importers.chase import parse_chase_csv
         import pytest
+
+        from src.importers.chase import parse_chase_csv
 
         with pytest.raises(ValueError, match="unrecognized Chase CSV format"):
             parse_chase_csv(str(FIXTURES / "sample.csv"))
 
     def test_amex_raises(self) -> None:
-        from src.importers.amex import parse_amex_csv
         import pytest
+
+        from src.importers.amex import parse_amex_csv
 
         with pytest.raises(ValueError, match="unrecognized Amex CSV format"):
             parse_amex_csv(str(FIXTURES / "sample.csv"))

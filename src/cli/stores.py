@@ -1,6 +1,5 @@
 import json
-import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +23,7 @@ class LocalCursorStore:
         path = self._path(access_token)
         data = json.dumps({
             "cursor": cursor,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         })
         path.write_text(data)
 
@@ -58,7 +57,7 @@ class LocalDedupStore:
         path = self._path(access_token)
         data = json.dumps({
             "processed_ids": sorted(ids),
-            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         })
         path.write_text(data)
 

@@ -1,16 +1,20 @@
+from __future__ import annotations
+
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from plaid.api.plaid_api import PlaidApi
 from plaid.api_client import ApiClient
 from plaid.configuration import Configuration
 from plaid.model.transaction import Transaction as PlaidTransaction
 from plaid.model.transactions_sync_request import TransactionsSyncRequest
-from plaid.model.transactions_sync_response import TransactionsSyncResponse
+
+if TYPE_CHECKING:
+    from plaid.model.transactions_sync_response import TransactionsSyncResponse
 
 from src.models.account import AccountName
 from src.models.amount import Amount
 from src.models.transaction import Posting, Transaction
-
 
 PLAID_ENVIRONMENTS = {
     "sandbox": "https://sandbox.plaid.com",

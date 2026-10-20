@@ -1,11 +1,11 @@
-from decimal import Decimal
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
+from src.models.account import VALID_ROOTS, AccountName
 from src.models.amount import Amount
-from src.models.account import AccountName, VALID_ROOTS
 from src.models.transaction import Posting, Transaction
 
 
