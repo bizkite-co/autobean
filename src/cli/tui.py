@@ -4,7 +4,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.widgets import Footer, Header, Static
 
-from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
+from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_MAIL_TRANSPORT, INVOICE_TEST_TO_EMAIL
 
 COMMANDS = (
     ("plaid", "Sync transactions from Plaid"),
@@ -44,6 +44,8 @@ class AutobeanApp(App[None]):
                     (INVOICE_FROM_EMAIL, "bold"),
                     ("\nTest recipient: ", ""),
                     (INVOICE_TEST_TO_EMAIL, "bold"),
+                    ("\nMail transport: ", ""),
+                    (INVOICE_MAIL_TRANSPORT, "bold"),
                 ),
                 title="Invoice",
                 border_style="cyan",

@@ -7,7 +7,7 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
-from src.invoice.settings import INVOICE_FROM_EMAIL
+from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_MAIL_TRANSPORT
 
 
 class InvoicingStack(Stack):
@@ -28,11 +28,13 @@ class InvoicingStack(Stack):
             environment={
                 "INVOICE_BUCKET": invoice_bucket.bucket_name,
                 "INVOICE_FROM_EMAIL": INVOICE_FROM_EMAIL,
+                "INVOICE_MAIL_TRANSPORT": INVOICE_MAIL_TRANSPORT,
                 "INVOICE_TEMPLATE_DIR": "templates",
             },
         )
 
         invoice_bucket.grant_write(invoice_func)
+        # The ses transport uses this policy. The default transport is office365.
         invoice_func.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["ses:SendEmail", "ses:SendRawEmail"],

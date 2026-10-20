@@ -3,15 +3,17 @@ import os
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from uuid import uuid4
 
 import boto3
 
 from src.invoice.generator import generate_invoice_pdf
 from src.invoice.models import Invoice
+from src.invoice.transport import send_message
 
 
 def handler(event: dict, _context: object) -> dict[str, str]:
-    """Generate an invoice PDF, store it in S3, and send it with SES."""
+    """Generate an invoice PDF, store it in S3, and send it with the configured mail transport."""
     invoice = invoice_from_event(event)
     to_email = _recipient(invoice)
     from_email = os.environ["INVOICE_FROM_EMAIL"]
@@ -28,16 +30,12 @@ def handler(event: dict, _context: object) -> dict[str, str]:
         Body=pdf,
         ContentType="application/pdf",
     )
-    sent = boto3.client("ses").send_raw_email(
-        Source=from_email,
-        Destinations=[to_email],
-        RawMessage={"Data": _raw_message(invoice, from_email, to_email, pdf)},
-    )
+    message_id = send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf))
     return {
         "status": "ok",
         "invoice_id": invoice.invoice_id,
         "key": key,
-        "message_id": str(sent["MessageId"]),
+        "message_id": message_id,
     }
 
 
@@ -67,6 +65,7 @@ def _raw_message(invoice: Invoice, from_email: str, to_email: str, pdf: bytes) -
     message["Subject"] = f"Invoice {invoice.invoice_id}"
     message["From"] = from_email
     message["To"] = to_email
+    message["Message-ID"] = f"<{uuid4()}@bizkite.net>"
     message.attach(MIMEText(_body(invoice), "plain"))
     attachment = MIMEApplication(pdf, _subtype="pdf")
     attachment.add_header(

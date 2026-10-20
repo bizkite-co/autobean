@@ -1,23 +1,17 @@
 from datetime import date
 from decimal import Decimal
 
-import boto3
-
 from src.invoice.generator import generate_invoice_pdf
 from src.invoice.handler import _raw_message
 from src.invoice.models import Invoice, LineItem, Party
 from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
+from src.invoice.transport import send_message
 
 
 def send_invoice_email(invoice: Invoice, *, to_email: str, from_email: str, template_dir: str = "templates") -> str:
-    """Render the invoice and send it through SES. Returns the SES message id."""
+    """Render the invoice and send it with the configured transport. Returns the message id."""
     pdf = generate_invoice_pdf(invoice, template_dir)
-    sent = boto3.client("ses").send_raw_email(
-        Source=from_email,
-        Destinations=[to_email],
-        RawMessage={"Data": _raw_message(invoice, from_email, to_email, pdf)},
-    )
-    return str(sent["MessageId"])
+    return send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf))
 
 
 def test_invoice() -> Invoice:

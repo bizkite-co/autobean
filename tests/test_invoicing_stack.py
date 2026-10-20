@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from aws_cdk import App
-from aws_cdk.assertions import Template
+from aws_cdk.assertions import Match, Template
 
 from cdk.stacks.invoicing import InvoicingStack
 
@@ -24,7 +24,26 @@ def test_invoice_function_is_a_container_image() -> None:
     variables = props["Environment"]["Variables"]
     assert "INVOICE_BUCKET" in variables
     assert variables["INVOICE_FROM_EMAIL"] == "mark@bizkite.net"
+    assert variables["INVOICE_MAIL_TRANSPORT"] == "office365"
     assert variables["INVOICE_TEMPLATE_DIR"] == "templates"
+    template.has_resource_properties(
+        "AWS::IAM::Policy",
+        {
+            "PolicyDocument": {
+                "Statement": Match.array_with(
+                    [
+                        Match.object_like(
+                            {
+                                "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+                                "Effect": "Allow",
+                                "Resource": "*",
+                            }
+                        )
+                    ]
+                )
+            }
+        },
+    )
 
 
 def test_dockerfile_has_the_lambda_runtime_and_render_deps() -> None:
@@ -36,3 +55,4 @@ def test_dockerfile_has_the_lambda_runtime_and_render_deps() -> None:
     assert "COPY templates" in text
     assert 'CMD ["src.invoice.handler.handler"]' in text
     assert "ENV INVOICE_FROM_EMAIL=mark@bizkite.net" in text
+    assert "ENV INVOICE_MAIL_TRANSPORT=office365" in text
