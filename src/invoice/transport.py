@@ -5,6 +5,8 @@ from typing import Protocol
 
 import boto3
 
+from src.invoice.graph_mail import send_via_graph
+from src.invoice.secrets import resolve_secret
 from src.invoice.settings import INVOICE_MAIL_TRANSPORT, INVOICE_SMTP_HOST, INVOICE_SMTP_PORT
 
 MAIL_TRANSPORTS = ("ses", "smtp", "google", "office365")
@@ -31,7 +33,10 @@ def mail_transport() -> MailTransport:
     name = transport_name()
     if name == "ses":
         return SesTransport()
-    return SmtpTransport(*_smtp_endpoint(name))
+    if name == "office365":
+        return GraphTransport()
+    host, port = _smtp_endpoint(name)
+    return SmtpTransport(host, port)
 
 
 def send_message(from_email: str, to_email: str, raw_message: str) -> str:
@@ -49,6 +54,11 @@ class SesTransport:
         return str(sent["MessageId"])
 
 
+class GraphTransport:
+    def send(self, from_email: str, to_email: str, raw_message: str) -> str:
+        return send_via_graph(from_email, to_email, raw_message)
+
+
 class SmtpTransport:
     def __init__(self, host: str, port: int) -> None:
         self.host = host
@@ -56,7 +66,7 @@ class SmtpTransport:
 
     def send(self, from_email: str, to_email: str, raw_message: str) -> str:
         username = os.environ.get("INVOICE_SMTP_USERNAME", from_email)
-        password = os.environ["INVOICE_SMTP_PASSWORD"]
+        password = _smtp_password()
         refused = _smtp_send(self.host, self.port, username, password, from_email, to_email, raw_message)
         if refused:
             raise RuntimeError(f"SMTP refused recipients: {sorted(refused)}")
@@ -64,11 +74,16 @@ class SmtpTransport:
         return message_id or "accepted"
 
 
+def _smtp_password() -> str:
+    raw = os.environ.get("INVOICE_SMTP_PASSWORD", "").strip()
+    if not raw:
+        raise KeyError("INVOICE_SMTP_PASSWORD")
+    return resolve_secret(raw)
+
+
 def _smtp_endpoint(name: str) -> tuple[str, int]:
     if name == "google":
         return "smtp.gmail.com", 587
-    if name == "office365":
-        return "smtp.office365.com", 587
     host = os.environ.get("INVOICE_SMTP_HOST", INVOICE_SMTP_HOST).strip()
     if not host:
         raise ValueError("INVOICE_SMTP_HOST is required when INVOICE_MAIL_TRANSPORT is smtp")

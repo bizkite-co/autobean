@@ -1,4 +1,6 @@
+import json
 import smtplib
+import urllib.request
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -43,22 +45,51 @@ def _sent(smtp: _FakeSMTP) -> tuple[object, ...]:
     return next(call for call in smtp.calls if isinstance(call, tuple) and call[0] == "sendmail")
 
 
-def test_office365_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    _FakeSMTP.instances.clear()
+class _Resp:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def read(self) -> bytes:
+        return self.body
+
+    def __enter__(self) -> "_Resp":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+
+def test_office365_sends_with_graph(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("INVOICE_MAIL_TRANSPORT", raising=False)
-    monkeypatch.setenv("INVOICE_SMTP_PASSWORD", "mailbox-secret")
-    monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+    monkeypatch.setenv("INVOICE_GRAPH_CLIENT_SECRET", "graph-secret")
+    requests: list[urllib.request.Request] = []
+
+    def urlopen(request: urllib.request.Request, timeout: int = 30) -> _Resp:
+        del timeout
+        requests.append(request)
+        if request.full_url.endswith("/token"):
+            return _Resp(b'{"access_token":"token-1"}')
+        return _Resp(b"")
+
+    monkeypatch.setattr("src.invoice.graph_mail.urllib.request.urlopen", urlopen)
 
     message_id = send_message("mark@bizkite.net", "test@bizkite.net", RAW)
 
-    smtp = _FakeSMTP.instances[0]
-    assert smtp.host == "smtp.office365.com"
-    assert smtp.port == 587
-    assert "starttls" in smtp.calls
-    assert ("login", "mark@bizkite.net", "mailbox-secret") in smtp.calls
-    sent = _sent(smtp)
-    assert sent[1:] == ("mark@bizkite.net", ["test@bizkite.net"], RAW)
     assert message_id == "<abc@bizkite.net>"
+    assert requests[0].full_url == (
+        "https://login.microsoftonline.com/c88be553-b873-43c6-9680-e8bfc14fe0c8/oauth2/v2.0/token"
+    )
+    token_body = requests[0].data
+    assert isinstance(token_body, bytes)
+    assert b"client_secret=graph-secret" in token_body
+    assert requests[1].full_url == "https://graph.microsoft.com/v1.0/users/mark%40bizkite.net/sendMail"
+    assert requests[1].get_header("Authorization") == "Bearer token-1"
+    sent = requests[1].data
+    assert isinstance(sent, bytes)
+    body = json.loads(sent.decode())
+    assert body["message"]["subject"] == "Invoice TEST"
+    assert body["message"]["toRecipients"][0]["emailAddress"]["address"] == "test@bizkite.net"
+    assert body["saveToSentItems"] is True
 
 
 def test_google_uses_gmail_submission(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,10 +153,35 @@ def test_ses_sends_the_raw_message(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_smtp_transport_requires_a_password(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("INVOICE_MAIL_TRANSPORT", "office365")
+    monkeypatch.setenv("INVOICE_MAIL_TRANSPORT", "google")
     monkeypatch.delenv("INVOICE_SMTP_PASSWORD", raising=False)
     with pytest.raises(KeyError, match="INVOICE_SMTP_PASSWORD"):
         send_message("mark@bizkite.net", "test@bizkite.net", RAW)
+
+
+def test_office365_reads_the_graph_secret_from_1password(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("INVOICE_MAIL_TRANSPORT", raising=False)
+    monkeypatch.delenv("INVOICE_GRAPH_CLIENT_SECRET", raising=False)
+    seen: list[str] = []
+
+    def resolve(value: str) -> str:
+        seen.append(value)
+        return "from-1password"
+
+    def urlopen(request: urllib.request.Request, timeout: int = 30) -> _Resp:
+        del timeout
+        if request.full_url.endswith("/token"):
+            assert isinstance(request.data, bytes)
+            assert b"client_secret=from-1password" in request.data
+            return _Resp(b'{"access_token":"token-1"}')
+        return _Resp(b"")
+
+    monkeypatch.setattr("src.invoice.graph_mail.resolve_secret", resolve)
+    monkeypatch.setattr("src.invoice.graph_mail.urllib.request.urlopen", urlopen)
+
+    send_message("mark@bizkite.net", "test@bizkite.net", RAW)
+
+    assert seen == ["op://Private/n5dbgzhawgmzc7b4422edlot7e/credential"]
 
 
 def test_custom_smtp_requires_a_host(monkeypatch: pytest.MonkeyPatch) -> None:

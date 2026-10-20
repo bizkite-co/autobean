@@ -45,6 +45,7 @@ def test_tui_shows_commands_and_from_address() -> None:
             assert "test@bizkite.net" in invoice
             assert "office365" in invoice
             assert "ab send-test" in commands
+            assert "ab mail-audit" in commands
             await pilot.press("q")
 
     asyncio.run(run())

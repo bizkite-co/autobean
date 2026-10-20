@@ -265,6 +265,25 @@ def send_test() -> None:
     console.print(f"Sent test invoice to [info]{INVOICE_TEST_TO_EMAIL}[/] [dim]{message_id}[/]")
 
 
+@cli.command("mail-audit")
+@click.option("--sender", default=None, help="From address. Defaults to the invoice From address.")
+@click.option("--recipient", default=None, help="Recipient. Defaults to the test recipient.")
+@click.option("--days", default=3, show_default=True, type=click.IntRange(1, 10))
+@click.option("--subject", default=None, help="Only trace messages with this subject.")
+def mail_audit(sender: str | None, recipient: str | None, days: int, subject: str | None) -> None:
+    """Trace a sent invoice in Exchange Online."""
+    from src.invoice.mail_audit import audit_mail
+    from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
+
+    report = audit_mail(
+        sender=sender or INVOICE_FROM_EMAIL,
+        recipient=recipient or INVOICE_TEST_TO_EMAIL,
+        days=days,
+        subject=subject,
+    )
+    console.print(report)
+
+
 @cli.command()
 def tui() -> None:
     """Open the Autobean terminal UI."""
