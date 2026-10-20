@@ -3,8 +3,8 @@ from decimal import Decimal
 from unittest.mock import MagicMock
 
 from src.adapters.plaid_source import (
-    _map_plaid_transaction,
     PlaidSyncAdapter,
+    _map_plaid_transaction,
 )
 from src.models.account import AccountName
 
@@ -133,7 +133,7 @@ class TestPlaidSyncAdapter:
         ]
 
         adapter = PlaidSyncAdapter(client, {})
-        added, modified, removed_ids, cursor = adapter.fetch_transactions(
+        added, _modified, _removed_ids, cursor = adapter.fetch_transactions(
             access_token="token_abc",
             cursor="cursor_1",
         )

@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
@@ -28,7 +28,7 @@ class S3CursorStore:
     def save_cursor(self, access_token: str, cursor: str) -> None:
         data = json.dumps({
             "cursor": cursor,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         })
         self._s3.put_object(
             Bucket=self._bucket,

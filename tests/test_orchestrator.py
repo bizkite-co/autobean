@@ -9,7 +9,7 @@ def _make_plaid_txn(**overrides: object) -> MagicMock:
     txn.transaction_id = overrides.get("transaction_id", "txn_1")
     txn.amount = overrides.get("amount", 42.50)
     txn.iso_currency_code = overrides.get("iso_currency_code", "USD")
-    txn.unofficial_currency_code = overrides.get("unofficial_currency_code", None)
+    txn.unofficial_currency_code = overrides.get("unofficial_currency_code")
     txn.date = overrides.get("date", date(2025, 1, 15))
     txn.name = overrides.get("name", "AMAZON MKTP US")
     txn.merchant_name = overrides.get("merchant_name", "Amazon")

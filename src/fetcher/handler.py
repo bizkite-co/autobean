@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import boto3
 
@@ -17,7 +17,7 @@ PLAID_SECRET_ARN = os.environ.get(
 )
 
 
-def handler(event: dict, context: object) -> dict[str, str]:
+def handler(_event: dict, _context: object) -> dict[str, str]:
     secrets = boto3.client("secretsmanager").get_secret_value(SecretId=PLAID_SECRET_ARN)
     plaid_creds = json.loads(secrets["SecretString"])
 
@@ -41,7 +41,7 @@ def handler(event: dict, context: object) -> dict[str, str]:
         entries = result.new_transactions + result.modified_transactions
         if entries:
             journal = format_transactions(entries)
-            key = f"ledger/{datetime.now(timezone.utc).strftime('%Y/%m/%d')}/{result.access_token}.beancount"
+            key = f"ledger/{datetime.now(UTC).strftime('%Y/%m/%d')}/{result.access_token}.beancount"
             s3.put_object(
                 Bucket=LEDGER_BUCKET,
                 Key=key,
@@ -54,5 +54,5 @@ def handler(event: dict, context: object) -> dict[str, str]:
         "status": "ok",
         "accounts_processed": str(len(results)),
         "transactions_added": str(total_added),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
     }

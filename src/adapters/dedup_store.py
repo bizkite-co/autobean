@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
@@ -38,7 +38,7 @@ class S3DedupStore:
     def _write_ids(self, access_token: str, ids: set[str]) -> None:
         data = json.dumps({
             "processed_ids": sorted(ids),
-            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         })
         self._s3.put_object(
             Bucket=self._bucket,
