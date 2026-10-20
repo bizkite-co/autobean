@@ -23,6 +23,7 @@ COPY src ${LAMBDA_TASK_ROOT}/src
 COPY templates ${LAMBDA_TASK_ROOT}/templates
 
 ENV INVOICE_FROM_EMAIL=mark@bizkite.net
+ENV INVOICE_MAIL_TRANSPORT=office365
 ENV INVOICE_TEMPLATE_DIR=templates
 
 CMD ["src.invoice.handler.handler"]

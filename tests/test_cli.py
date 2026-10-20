@@ -43,6 +43,7 @@ def test_tui_shows_commands_and_from_address() -> None:
             assert "ab tui" in commands
             assert "mark@bizkite.net" in invoice
             assert "test@bizkite.net" in invoice
+            assert "office365" in invoice
             assert "ab send-test" in commands
             await pilot.press("q")
 

@@ -1,0 +1,97 @@
+import os
+import smtplib
+from email import message_from_string
+from typing import Protocol
+
+import boto3
+
+from src.invoice.settings import INVOICE_MAIL_TRANSPORT, INVOICE_SMTP_HOST, INVOICE_SMTP_PORT
+
+MAIL_TRANSPORTS = ("ses", "smtp", "google", "office365")
+
+
+class MailTransport(Protocol):
+    """Sends one raw invoice message. Other apps can supply their own."""
+
+    def send(self, from_email: str, to_email: str, raw_message: str) -> str:
+        """Return the provider message id."""
+        ...
+
+
+def transport_name() -> str:
+    """The selected sender. `INVOICE_MAIL_TRANSPORT` overrides the settings default."""
+    name = os.environ.get("INVOICE_MAIL_TRANSPORT", INVOICE_MAIL_TRANSPORT).strip().lower()
+    if name not in MAIL_TRANSPORTS:
+        allowed = ", ".join(MAIL_TRANSPORTS)
+        raise ValueError(f"INVOICE_MAIL_TRANSPORT must be one of {allowed}")
+    return name
+
+
+def mail_transport() -> MailTransport:
+    name = transport_name()
+    if name == "ses":
+        return SesTransport()
+    return SmtpTransport(*_smtp_endpoint(name))
+
+
+def send_message(from_email: str, to_email: str, raw_message: str) -> str:
+    """Send with the configured transport. Returns the provider message id."""
+    return mail_transport().send(from_email, to_email, raw_message)
+
+
+class SesTransport:
+    def send(self, from_email: str, to_email: str, raw_message: str) -> str:
+        sent = boto3.client("ses").send_raw_email(
+            Source=from_email,
+            Destinations=[to_email],
+            RawMessage={"Data": raw_message},
+        )
+        return str(sent["MessageId"])
+
+
+class SmtpTransport:
+    def __init__(self, host: str, port: int) -> None:
+        self.host = host
+        self.port = port
+
+    def send(self, from_email: str, to_email: str, raw_message: str) -> str:
+        username = os.environ.get("INVOICE_SMTP_USERNAME", from_email)
+        password = os.environ["INVOICE_SMTP_PASSWORD"]
+        refused = _smtp_send(self.host, self.port, username, password, from_email, to_email, raw_message)
+        if refused:
+            raise RuntimeError(f"SMTP refused recipients: {sorted(refused)}")
+        message_id = message_from_string(raw_message)["Message-ID"]
+        return message_id or "accepted"
+
+
+def _smtp_endpoint(name: str) -> tuple[str, int]:
+    if name == "google":
+        return "smtp.gmail.com", 587
+    if name == "office365":
+        return "smtp.office365.com", 587
+    host = os.environ.get("INVOICE_SMTP_HOST", INVOICE_SMTP_HOST).strip()
+    if not host:
+        raise ValueError("INVOICE_SMTP_HOST is required when INVOICE_MAIL_TRANSPORT is smtp")
+    port_text = os.environ.get("INVOICE_SMTP_PORT", str(INVOICE_SMTP_PORT))
+    return host, int(port_text)
+
+
+def _smtp_send(
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    from_email: str,
+    to_email: str,
+    raw_message: str,
+) -> dict[str, tuple[int, bytes]]:
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=30) as smtp:
+            smtp.login(username, password)
+            return smtp.sendmail(from_email, [to_email], raw_message)
+    with smtplib.SMTP(host, port, timeout=30) as smtp:
+        smtp.ehlo()
+        smtp.starttls()
+        smtp.ehlo()
+        smtp.login(username, password)
+        return smtp.sendmail(from_email, [to_email], raw_message)
