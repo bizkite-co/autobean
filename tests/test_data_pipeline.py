@@ -1,0 +1,32 @@
+import json
+
+from aws_cdk import App
+from aws_cdk.assertions import Template
+
+from cdk.stacks.data_pipeline import DataPipelineStack
+
+
+def _template() -> Template:
+    app = App()
+    stack = DataPipelineStack(app, "TestDataPipeline")
+    return Template.from_stack(stack)
+
+
+def test_pipeline_does_not_create_the_plaid_secret() -> None:
+    template = _template()
+    assert template.find_resources("AWS::SecretsManager::Secret") == {}
+    rendered = json.dumps(template.to_json())
+    assert "autobean/plaid" in rendered
+    assert "SecretString" not in rendered
+    assert "secret:autobean/*" not in rendered
+
+
+def test_fetcher_reads_the_imported_plaid_secret_by_name() -> None:
+    template = _template()
+    functions = template.find_resources("AWS::Lambda::Function")
+    assert len(functions) == 1
+    variables = next(iter(functions.values()))["Properties"]["Environment"]["Variables"]
+    assert variables["PLAID_SECRET_ARN"] == "autobean/plaid"
+    rendered = json.dumps(template.to_json())
+    assert "secretsmanager:GetSecretValue" in rendered
+    assert "autobean/plaid" in rendered

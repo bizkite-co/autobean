@@ -1,10 +1,11 @@
 {
-  "app": "python3 app.py",
+  "app": "uv run --extra dev python app.py",
   "watch": {
     "include": ["cdk/**", "app.py", "cdk.json"]
   },
   "context": {
     "@aws-cdk/aws-lambda:recognizeLayerVersion": true,
-    "@aws-cdk/core:checkSecretUsage": true
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/core:bootstrapQualifier": "hbt"
   }
 }
