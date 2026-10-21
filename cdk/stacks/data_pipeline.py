@@ -1,15 +1,17 @@
+from typing import Any
+
 import aws_cdk as cdk
 from aws_cdk import Duration, Stack
-from aws_cdk import aws_events as events
-from aws_cdk import aws_events_targets as targets
-from aws_cdk import aws_iam as iam
-from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
+
+from cdk.constructs.plaid_sync import PlaidSync
+from cdk.stacks.identity import PLAID_SECRET_NAME
 
 
 class DataPipelineStack(Stack):
-    def __init__(self, scope: Construct, id_: str, **kwargs):
+    def __init__(self, scope: Construct, id_: str, **kwargs: Any) -> None:
         super().__init__(scope, id_, **kwargs)
 
         raw_bucket = s3.Bucket(
@@ -28,36 +30,23 @@ class DataPipelineStack(Stack):
             "LedgerArchive",
         )
 
-        fetcher_func = lambda_.Function(
+        # 1Password creates this secret. CloudFormation must not create it,
+        # or the sync refuses the name and a later deploy can overwrite it.
+        plaid_secret = secretsmanager.Secret.from_secret_name_v2(
             self,
-            "PlaidFetcher",
-            runtime=lambda_.Runtime.PYTHON_3_12,
-            handler="src.fetcher.handler.handler",
-            code=lambda_.Code.from_asset("src"),
-            timeout=Duration.minutes(5),
-            memory_size=256,
-            environment={
-                "RAW_BUCKET": raw_bucket.bucket_name,
-                "LEDGER_BUCKET": ledger_bucket.bucket_name,
-            },
+            "PlaidCredentials",
+            PLAID_SECRET_NAME,
         )
 
-        raw_bucket.grant_write(fetcher_func)
-        ledger_bucket.grant_read_write(fetcher_func)
-        fetcher_func.add_to_role_policy(
-            iam.PolicyStatement(
-                actions=["secretsmanager:GetSecretValue"],
-                resources=[f"arn:aws:secretsmanager:{self.region}:{self.account}:secret:autobean/*"],
-            )
-        )
-
-        schedule = events.Rule(
+        sync = PlaidSync(
             self,
-            "HourlySync",
-            schedule=events.Schedule.rate(Duration.hours(1)),
-            targets=[targets.LambdaFunction(fetcher_func)],
+            "PlaidSync",
+            raw_bucket=raw_bucket,
+            ledger_bucket=ledger_bucket,
+            plaid_secret=plaid_secret,
         )
 
         cdk.CfnOutput(self, "RawBucketName", value=raw_bucket.bucket_name)
         cdk.CfnOutput(self, "LedgerBucketName", value=ledger_bucket.bucket_name)
-        cdk.CfnOutput(self, "FetcherFunctionName", value=fetcher_func.function_name)
+        cdk.CfnOutput(self, "FetcherFunctionName", value=sync.function.function_name)
+        cdk.CfnOutput(self, "PlaidSecretArn", value=plaid_secret.secret_arn)

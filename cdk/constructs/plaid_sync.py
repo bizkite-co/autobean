@@ -1,9 +1,9 @@
 from aws_cdk import Duration
 from aws_cdk import aws_events as events
 from aws_cdk import aws_events_targets as targets
-from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 
@@ -15,6 +15,7 @@ class PlaidSync(Construct):
         *,
         raw_bucket: s3.Bucket,
         ledger_bucket: s3.Bucket,
+        plaid_secret: secretsmanager.ISecret,
     ):
         super().__init__(scope, id_)
 
@@ -29,19 +30,15 @@ class PlaidSync(Construct):
             environment={
                 "RAW_BUCKET": raw_bucket.bucket_name,
                 "LEDGER_BUCKET": ledger_bucket.bucket_name,
+                # GetSecretValue accepts the name. The imported ARN has a
+                # suffix wildcard, which is only valid in the IAM policy.
+                "PLAID_SECRET_ARN": plaid_secret.secret_name,
             },
         )
 
         raw_bucket.grant_write(self.function)
         ledger_bucket.grant_read_write(self.function)
-        self.function.add_to_role_policy(
-            iam.PolicyStatement(
-                actions=["secretsmanager:GetSecretValue"],
-                resources=[
-                    f"arn:aws:secretsmanager:{self.function.env.region}:{self.function.env.account}:secret:autobean/*"
-                ],
-            )
-        )
+        plaid_secret.grant_read(self.function)
 
         self.schedule = events.Rule(
             self,
