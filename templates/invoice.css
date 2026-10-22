@@ -1,6 +1,10 @@
 @page {
   size: letter;
-  margin: 0.55in 0.6in;
+  margin: 0.45in 0.55in;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
@@ -11,16 +15,20 @@ body {
 }
 
 h1 {
-  margin: 0 0 0.4em;
+  margin: 0 0 0.35em;
   color: #1a73c7;
   font-size: 16pt;
   letter-spacing: 0.14em;
   font-weight: 700;
+  break-after: avoid;
+  page-break-after: avoid;
 }
 
 h2 {
-  margin: 0.9em 0 0.25em;
+  margin: 0.8em 0 0.25em;
   font-size: 11pt;
+  break-after: avoid;
+  page-break-after: avoid;
 }
 
 p {
@@ -31,6 +39,8 @@ p {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .issuer-name {
@@ -40,20 +50,22 @@ p {
 .contact {
   text-align: left;
   color: #444;
-  padding-top: 2.1em;
+  padding-top: 1.8em;
   flex: 1;
   padding-left: 0.45in;
 }
 
 .logo {
-  width: 2.2in;
+  width: 2.1in;
   height: auto;
 }
 
 .band {
   background: #e7eef5;
-  padding: 14px 16px 16px;
-  margin: 18px 0 22px;
+  padding: 11px 14px 13px;
+  margin: 14px 0 18px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .who {
@@ -76,19 +88,25 @@ th {
 
 td {
   vertical-align: top;
-  padding: 10px 8px 10px 0;
+  padding: 7px 6px 7px 0;
   border-bottom: 1px solid #ddd;
 }
 
-.col-num { width: 0.32in; }
-.col-date { width: 0.7in; }
-.col-product { width: 1.15in; }
-.col-desc { width: 3.15in; }
-.col-qty { width: 0.4in; }
-.col-money { width: 0.85in; }
+tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.col-num { width: 4%; }
+.col-date { width: 9%; }
+.col-product { width: 16%; }
+.col-desc { width: 45%; }
+.col-qty { width: 6%; }
+.col-rate { width: 10%; }
+.col-amount { width: 10%; }
 
 .num {
-  width: 0.35in;
+  width: 4%;
 }
 
 .qty,
@@ -106,20 +124,27 @@ td {
 .desc p,
 .desc h1,
 .desc ul {
-  margin: 0 0 0.35em;
+  margin: 0 0 0.25em;
   color: #222;
   letter-spacing: 0;
-  font-size: 10pt;
+  font-size: 9.5pt;
   font-weight: 400;
 }
 
 .desc ul {
   padding-left: 1.1em;
+  margin: 0.15em 0 0.25em;
+}
+
+.desc li {
+  margin-bottom: 0.1em;
 }
 
 .totals {
   text-align: right;
   margin-top: 8px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .totals strong {
@@ -138,7 +163,9 @@ td {
 }
 
 .pay-wrap {
-  margin-top: 1.4em;
+  margin-top: 1.2em;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 a.pay {
