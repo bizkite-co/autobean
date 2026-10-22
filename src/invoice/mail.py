@@ -4,7 +4,7 @@ from decimal import Decimal
 from src.invoice.generator import generate_invoice_pdf
 from src.invoice.handler import _raw_message
 from src.invoice.models import Invoice, LineItem, Party
-from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
+from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_PHONE, INVOICE_TEST_TO_EMAIL
 from src.invoice.transport import send_message
 
 
@@ -27,7 +27,7 @@ def test_invoice() -> Invoice:
             name="BizKite LLC",
             address_lines=["2108 N ST #7694", "Sacramento, CA 95816"],
             email=INVOICE_FROM_EMAIL,
-            phone="+1 (714) 900-3710",
+            phone=INVOICE_PHONE,
             website="https://bizkite.net",
         ),
         line_items=[
@@ -75,7 +75,7 @@ def client_test_invoice(
             name="BizKite LLC",
             address_lines=["2108 N ST #7694", "Sacramento, CA 95816"],
             email=INVOICE_FROM_EMAIL,
-            phone="+1 (714) 900-3710",
+            phone=INVOICE_PHONE,
             website="https://bizkite.net",
         ),
     ).model_copy(update={"client_email": to_email})

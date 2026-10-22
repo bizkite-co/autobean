@@ -16,7 +16,7 @@ def _sample_invoice(**overrides: object) -> Invoice:
             name="BizKite LLC",
             address_lines=["2108 N ST #7694", "Sacramento, CA 95816"],
             email="mark@bizkite.net",
-            phone="+1 (714) 900-3710",
+            phone="+1 (714) 451-4350",
             website="https://bizkite.net",
         ),
         "line_items": [
@@ -70,6 +70,26 @@ def test_render_html_with_pay_button() -> None:
     assert "BizKite LLC" in rich_html
     assert "2108 N ST #7694" in rich_html
     assert "mark@bizkite.net" in rich_html
+    assert "+1 (714) 451-4350" in rich_html
+    assert "ui-monospace" in rich_html
+
+
+def test_reimbursement_description_and_monospace_dollars() -> None:
+    inv = _sample_invoice(
+        line_items=[
+            LineItem(
+                product="CyberPower UPS",
+                description="Reimbursement: CyberPower UPS\n\nPower reliability for Raspberry PI 5.\n\nItem $239.95 plus tax $18.60.\nShipping $0.00.",
+                unit_price=Decimal("258.55"),
+            )
+        ]
+    )
+    rich_html = render_html(inv)
+    assert "Power reliability for Raspberry PI 5." in rich_html
+    assert "$239.95" in rich_html
+    assert "$18.60" in rich_html
+    assert "$0.00" in rich_html
+    assert "ui-monospace" in rich_html
 
 
 def test_render_html_without_pay_url_shows_payment_methods() -> None:

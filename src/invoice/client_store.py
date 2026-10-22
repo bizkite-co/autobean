@@ -77,27 +77,89 @@ class TomlClientDirectory:
         slug = company_id.strip()
         if not _SLUG.fullmatch(slug):
             raise ValueError(f"company id must be a lowercase slug: {company_id}")
+        config = self.root / slug / "config.toml"
+        if config.is_file():
+            return config
         return self.root / f"{slug}.toml"
 
     def list_ids(self) -> list[str]:
         if not self.root.is_dir():
             return []
-        return sorted(path.stem for path in self.root.glob("*.toml") if _SLUG.fullmatch(path.stem))
+        ids = set(path.stem for path in self.root.glob("*.toml") if _SLUG.fullmatch(path.stem))
+        for p in self.root.iterdir():
+            if p.is_dir() and _SLUG.fullmatch(p.name) and (p / "config.toml").is_file():
+                ids.add(p.name)
+        return sorted(ids)
 
     def load(self, company_id: str) -> ClientRecord:
-        path = self.path_for(company_id)
-        if not path.is_file():
-            raise FileNotFoundError(path)
-        record = parse_client_toml(path.read_text(encoding="utf-8"), source=str(path))
-        if record.company.id != path.stem:
-            raise ValueError(f"{path}: company id is {record.company.id}, file is {path.stem}.toml")
+        slug = company_id.strip()
+        if not _SLUG.fullmatch(slug):
+            raise ValueError(f"company id must be a lowercase slug: {company_id}")
+        config_path = self.root / slug / "config.toml"
+        single_path = self.root / f"{slug}.toml"
+
+        if config_path.is_file():
+            record = parse_client_toml(config_path.read_text(encoding="utf-8"), source=str(config_path))
+            if record.company.id != slug:
+                raise ValueError(f"{config_path}: company id is {record.company.id}, directory is {slug}")
+
+            pending_dir = self.root / slug / "pending"
+            added = list(record.added)
+            reimbursements = list(record.reimbursements)
+            if pending_dir.is_dir():
+                for p_file in sorted(pending_dir.glob("*.toml")):
+                    p_raw = tomllib.loads(p_file.read_text(encoding="utf-8"))
+                    _reject_money_floats(p_raw, str(p_file))
+                    if "added" in p_raw and isinstance(p_raw["added"], list):
+                        for a in p_raw["added"]:
+                            added.append(AddedWorkItem.model_validate(a))
+                    if "reimbursement" in p_raw and isinstance(p_raw["reimbursement"], list):
+                        for r in p_raw["reimbursement"]:
+                            reimbursements.append(Reimbursement.model_validate(r))
+            return record.model_copy(update={"added": added, "reimbursements": reimbursements})
+
+        if not single_path.is_file():
+            raise FileNotFoundError(single_path)
+        record = parse_client_toml(single_path.read_text(encoding="utf-8"), source=str(single_path))
+        if record.company.id != single_path.stem:
+            raise ValueError(f"{single_path}: company id is {record.company.id}, file is {single_path.stem}.toml")
         return record
 
     def save(self, record: ClientRecord) -> Path:
+        slug = record.company.id
+        config_path = self.root / slug / "config.toml"
+        if config_path.is_file():
+            config_record = record.model_copy(update={"added": [], "reimbursements": []})
+            config_path.write_text(render_client_toml(config_record), encoding="utf-8")
+            if record.added or record.reimbursements:
+                pending_dir = self.root / slug / "pending"
+                pending_dir.mkdir(parents=True, exist_ok=True)
+                p_path = pending_dir / "current.toml"
+                p_lines = []
+                for w in record.added:
+                    p_lines.extend(["", *_added_lines(w)])
+                for c in record.reimbursements:
+                    p_lines.extend(["", *_reimbursement_lines(c)])
+                p_path.write_text("\n".join(p_lines).strip() + "\n", encoding="utf-8")
+            return config_path
         path = self.path_for(record.company.id)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(render_client_toml(record), encoding="utf-8")
         return path
+
+    def move_pending_to_sent(self, company_id: str, year: int | str, filename: str) -> list[Path]:
+        """Move pending/*.toml to clients/{company_id}/{year}/sent/{filename} once billed/sent."""
+        slug = company_id.strip()
+        pending_dir = self.root / slug / "pending"
+        sent_dir = self.root / slug / str(year) / "sent"
+        sent_dir.mkdir(parents=True, exist_ok=True)
+        moved = []
+        if pending_dir.is_dir():
+            for p_file in sorted(pending_dir.glob("*.toml")):
+                target = sent_dir / (f"{p_file.stem}-{filename}" if not p_file.name.startswith(filename) else p_file.name)
+                p_file.rename(target)
+                moved.append(target)
+        return moved
 
     def get_company(self, company_id: str) -> ClientCompany:
         return self.load(company_id).company
@@ -275,8 +337,10 @@ def _reimbursement_lines(item: Reimbursement) -> list[str]:
         "[[reimbursement]]",
         _field("id", item.id),
         _field("title", item.title),
-        _field("amount", format(item.amount, "f")),
     ]
+    if item.description:
+        lines.append(_field("description", item.description))
+    lines.append(_field("amount", format(item.amount, "f")))
     if item.tax is not None:
         lines.append(_field("tax", format(item.tax, "f")))
     if item.tax_estimated:

@@ -1,0 +1,21 @@
+# Pending items for Higginbotham October 2026 billing cycle.
+# Unclassified work: run `ab client classify higginbotham` before final invoice generation.
+
+[[added]]
+id = "user-support"
+title = "User maintenance support."
+
+[[added]]
+id = "campaign-prep"
+title = "Prep site readiness plan for upcoming marketing campaign."
+
+[[reimbursement]]
+id = "cyberpower-cp1500pfclcd"
+title = "CyberPower CP1500PFCLCD PFC Sinewave UPS"
+description = "Power reliability for Higginbotham Raspberry PI 5 scraper-worker and loaned NUC13 scraper-worker and scheduler."
+amount = "239.95"
+tax = "18.60"
+tax_estimated = true
+shipping = "0.00"
+vendor = "Amazon"
+url = "https://www.amazon.com/dp/B00429N19W"

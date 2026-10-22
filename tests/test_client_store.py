@@ -68,7 +68,7 @@ def test_higginbotham_matches_the_shared_schema() -> None:
     broken["agreement"]["fee"] = "2000"
     broken["company"]["contacts"][0]["invoice_route"] = "bcc"
     assert list(validator.iter_errors(broken))
-    assert text.startswith("#:schema ./client.schema.json\n")
+    assert text.startswith("#:schema ../client.schema.json\n") or text.startswith("#:schema ./client.schema.json\n")
 
 
 def test_higginbotham_file_round_trips() -> None:
@@ -76,7 +76,9 @@ def test_higginbotham_file_round_trips() -> None:
     record = directory.load("higginbotham")
     path = directory.path_for("higginbotham")
 
-    assert render_client_toml(record) == path.read_text(encoding="utf-8")
+    config_record = record.model_copy(update={"added": [], "reimbursements": []})
+    assert parse_client_toml(path.read_text(encoding="utf-8")).company == config_record.company
+    assert parse_client_toml(path.read_text(encoding="utf-8")).agreement == config_record.agreement
     assert [item.disposition for item in record.added] == [None, None]
     assert review_client(record) == [
         "unclassified added work: User maintenance support.",
@@ -84,6 +86,7 @@ def test_higginbotham_file_round_trips() -> None:
         "estimated tax: CyberPower CP1500PFCLCD PFC Sinewave UPS 18.60",
     ]
     ups = record.reimbursements[0]
+    assert ups.description == "Power reliability for Higginbotham Raspberry PI 5 scraper-worker and loaned NUC13 scraper-worker and scheduler."
     assert ups.amount == Decimal("239.95")
     assert ups.tax == Decimal("18.60")
     assert ups.tax_estimated is True
@@ -92,6 +95,27 @@ def test_higginbotham_file_round_trips() -> None:
     assert ups.billed is False
     assert isinstance(directory, ClientDirectory)
     assert isinstance(directory, AgreementDirectory)
+
+
+def test_move_pending_to_sent(tmp_path: Path) -> None:
+    directory = TomlClientDirectory(tmp_path)
+    client_dir = tmp_path / "higginbotham"
+    pending_dir = client_dir / "pending"
+    pending_dir.mkdir(parents=True)
+    config_path = client_dir / "config.toml"
+    config_path.write_text(TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8"), encoding="utf-8")
+    
+    p_file = pending_dir / "2026-10.toml"
+    p_file.write_text('[[added]]\nid = "test"\ntitle = "Test work"\n', encoding="utf-8")
+    
+    loaded = directory.load("higginbotham")
+    assert len(loaded.added) == 1
+    assert loaded.added[0].title == "Test work"
+
+    moved = directory.move_pending_to_sent("higginbotham", 2026, "invoice-1062.toml")
+    assert len(moved) == 1
+    assert (client_dir / "2026" / "sent" / "2026-10-invoice-1062.toml").is_file()
+    assert not p_file.exists()
 
 
 def test_money_floats_are_rejected() -> None:

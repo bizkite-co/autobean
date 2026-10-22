@@ -129,6 +129,7 @@ class Reimbursement(BaseModel):
 
     id: str
     title: str
+    description: str = ""
     amount: Decimal = Field(gt=0)
     tax: Decimal | None = Field(default=None, ge=0)
     tax_estimated: bool = False
@@ -378,12 +379,14 @@ def draft_retainer_invoice(
         assert charge.shipping is not None
         tax_label = "estimated tax" if charge.tax_estimated else "tax"
         detail = f"Reimbursement.\n\n{charge.title}"
+        if charge.description:
+            detail += f"\n\n{charge.description}"
         if charge.vendor:
             detail += f"\n\nVendor: {charge.vendor}"
         if charge.url:
             detail += f"\n{charge.url}"
-        detail += f"\n\nItem {charge.amount} plus {tax_label} {charge.tax}."
-        detail += f"\nShipping {charge.shipping}."
+        detail += f"\n\nItem ${charge.amount} plus {tax_label} ${charge.tax}."
+        detail += f"\nShipping ${charge.shipping}."
         lines.append(
             LineItem(
                 product=charge.title,
