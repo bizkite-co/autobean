@@ -95,6 +95,8 @@ td {
 .money {
   text-align: right;
   white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .product {
@@ -118,6 +120,11 @@ td {
 .totals {
   text-align: right;
   margin-top: 8px;
+}
+
+.totals strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .totals span {

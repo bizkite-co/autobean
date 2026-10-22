@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 import html
+import re
 
 from markdown_it import MarkdownIt
 
@@ -10,11 +11,22 @@ from src.invoice.models import Invoice
 
 _md = MarkdownIt("commonmark", {"html": False, "breaks": True})
 
+MONO_FONT = "font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-variant-numeric: tabular-nums;"
+
 
 def format_money(value: Decimal | float | int | str) -> str:
     """Format a monetary amount as currency, e.g. '$2,258.55'."""
     amount = Decimal(str(value))
     return f"${amount:,.2f}"
+
+
+def wrap_money_spans(html_content: str) -> str:
+    """Wrap dollar amounts in a modern monospace font style."""
+    return re.sub(
+        r"(\$\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\$\d+)",
+        rf'<span style="{MONO_FONT}">\1</span>',
+        html_content,
+    )
 
 
 def format_date(d: date) -> str:
@@ -122,12 +134,12 @@ def render_html(invoice: Invoice) -> str:
     for item in invoice.line_items:
         p_name = html.escape(item.product or "Item")
         p_total = format_money(item.total)
-        rendered_desc = _md.render(item.description)
+        rendered_desc = wrap_money_spans(_md.render(item.description))
         items_html.append(f"""
         <div style="margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9;">
           <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
             <strong style="font-size: 15px; color: #0f172a;">{p_name}</strong>
-            <span style="font-size: 15px; font-weight: 600; color: #0f172a; margin-left: 16px;">{p_total}</span>
+            <span style="font-size: 15px; font-weight: 700; color: #0f172a; margin-left: 16px; {MONO_FONT}">{p_total}</span>
           </div>
           <div style="font-size: 14px; color: #334155; line-height: 1.6;">
             {rendered_desc}
@@ -223,7 +235,7 @@ def render_html(invoice: Invoice) -> str:
                       <tr>
                         <td valign="top">
                           <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; color: #0369a1;">Amount Due</div>
-                          <div style="font-size: 32px; font-weight: 800; color: #0f172a; margin-top: 4px;">{total_str}</div>
+                          <div style="font-size: 32px; font-weight: 800; color: #0f172a; margin-top: 4px; {MONO_FONT}">{total_str}</div>
                         </td>
                         <td align="right" valign="top">
                           <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; color: #0369a1;">Due Date</div>
@@ -249,7 +261,7 @@ def render_html(invoice: Invoice) -> str:
               <table width="100%" border="0" cellpadding="0" cellspacing="0" style="border-top: 2px solid #0f172a; margin-top: 16px; padding-top: 16px;">
                 <tr>
                   <td style="font-size: 16px; font-weight: 700; color: #0f172a;">Total Amount Due:</td>
-                  <td align="right" style="font-size: 20px; font-weight: 800; color: #0f172a;">{total_str}</td>
+                  <td align="right" style="font-size: 22px; font-weight: 800; color: #0f172a; {MONO_FONT}">{total_str}</td>
                 </tr>
               </table>
 

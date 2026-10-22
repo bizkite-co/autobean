@@ -161,8 +161,8 @@ def test_ups_stays_off_the_invoice_until_tax_is_known() -> None:
     ups = invoice.line_items[-1]
     assert ups.product == "CyberPower CP1500PFCLCD PFC Sinewave UPS"
     assert ups.total == Decimal("258.55")
-    assert "estimated tax 18.60" in ups.description
-    assert "Shipping 0.00" in ups.description
+    assert "estimated tax $18.60" in ups.description
+    assert "Shipping $0.00" in ups.description
     assert "https://www.amazon.com/dp/B00429N19W" in ups.description
 
     without_tax = record.model_copy(
