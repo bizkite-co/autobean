@@ -38,6 +38,7 @@ def test_invoice() -> Invoice:
             )
         ],
         notes="This is a test invoice.",
+        pay_url="https://checkout.stripe.com/c/pay/cs_test_sample",
     )
 
 
@@ -51,6 +52,7 @@ def client_test_invoice(
     *,
     to_email: str = INVOICE_TEST_TO_EMAIL,
     invoice_id: str = "TEST-1062",
+    pay_url: str = "https://checkout.stripe.com/c/pay/cs_test_sample",
 ) -> Invoice:
     """Build a test invoice for a registered client, addressed safely to to_email."""
     from src.invoice.client_store import TomlClientDirectory
@@ -78,7 +80,7 @@ def client_test_invoice(
             phone=INVOICE_PHONE,
             website="https://bizkite.net",
         ),
-    ).model_copy(update={"client_email": to_email})
+    ).model_copy(update={"client_email": to_email, "pay_url": pay_url})
 
 
 def send_client_test_invoice(

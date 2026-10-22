@@ -153,9 +153,33 @@ tr {
   margin-bottom: 0.1em;
 }
 
+.bottom-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-top: 10px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.pay-section {
+  flex: 1;
+  max-width: 60%;
+}
+
+.pay-section h2 {
+  margin: 0 0 4px;
+  font-size: 10pt;
+}
+
+.totals-section {
+  text-align: right;
+  min-width: 35%;
+}
+
 .totals {
   text-align: right;
-  margin-top: 8px;
+  margin-top: 0;
   break-inside: avoid;
   page-break-inside: avoid;
 }
@@ -163,11 +187,12 @@ tr {
 .totals strong {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   font-variant-numeric: tabular-nums;
+  font-size: 12pt;
 }
 
 .totals span {
   margin-right: 1.5em;
-  font-size: 9pt;
+  font-size: 10pt;
 }
 
 .pay-methods {
@@ -176,7 +201,7 @@ tr {
 }
 
 .pay-wrap {
-  margin-top: 1.2em;
+  margin-top: 4px;
   break-inside: avoid;
   page-break-inside: avoid;
 }
@@ -186,7 +211,8 @@ a.pay {
   background: #1a73c7;
   color: #fff;
   text-decoration: none;
-  padding: 10px 36px;
-  border-radius: 18px;
+  padding: 8px 24px;
+  border-radius: 6px;
   font-weight: 700;
+  font-size: 9.5pt;
 }
