@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Autobean client descriptor",
+  "description": "One company, its agreement, and open added work. Tombi checks this file while editing. ab client check also requires each regular-work service_id to name an included service, and the company id to match the file name.",
+  "x-tombi-toml-version": "v1.0.0",
+  "x-tombi-string-formats": ["email"],
+  "x-tombi-table-keys-order": "schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["company", "agreement"],
+  "properties": {
+    "company": {
+      "title": "Company",
+      "description": "The customer. cocli_domain is the join key to a cocli company.",
+      "x-tombi-table-keys-order": "schema",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "contacts"],
+      "properties": {
+        "id": {
+          "description": "Lowercase slug. The file is clients/<id>.toml.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "minLength": 1
+        },
+        "name": {
+          "description": "Name printed on the invoice.",
+          "type": "string",
+          "minLength": 1
+        },
+        "cocli_domain": {
+          "description": "Domain of the matching cocli company, such as higginbotham.net.",
+          "type": "string",
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$"
+        },
+        "contacts": {
+          "description": "People and mailboxes. One contact should use invoice route to.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "x-tombi-table-keys-order": "schema",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "email", "invoice_route"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                "minLength": 1
+              },
+              "email": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+              },
+              "name": { "type": "string" },
+              "role": {
+                "description": "Business role, such as Accounts Payable.",
+                "type": "string"
+              },
+              "phone": { "type": "string" },
+              "cocli_person_slug": {
+                "description": "Join key to a cocli person.",
+                "type": "string",
+                "pattern": "^$|^[a-z0-9]+(?:-[a-z0-9]+)*$"
+              },
+              "invoice_route": {
+                "description": "to is billed, cc is copied, none stays off the invoice email.",
+                "type": "string",
+                "enum": ["to", "cc", "none"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "agreement": {
+      "title": "Agreement",
+      "description": "The fee, the included scope, and the rate for work outside that scope.",
+      "x-tombi-table-keys-order": "schema",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "company_id",
+        "cadence",
+        "fee",
+        "included_hours",
+        "additional_hourly_rate",
+        "included_services"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "minLength": 1
+        },
+        "company_id": {
+          "description": "Same slug as company.id.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "minLength": 1
+        },
+        "cadence": {
+          "type": "string",
+          "enum": ["monthly", "yearly"]
+        },
+        "fee": { "$ref": "#/$defs/money" },
+        "included_hours": {
+          "description": "Hours included in the fee.",
+          "allOf": [{ "$ref": "#/$defs/money" }]
+        },
+        "additional_hourly_rate": {
+          "description": "Rate for added work classified as additional.",
+          "allOf": [{ "$ref": "#/$defs/money" }]
+        },
+        "included_services": {
+          "description": "What the fee buys. Regular work must name one of these ids.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "x-tombi-table-keys-order": "schema",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "title"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                "minLength": 1
+              },
+              "title": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "regular_work": {
+          "description": "Recurring work inside an included service. It is not a separate charge.",
+          "type": "array",
+          "items": {
+            "x-tombi-table-keys-order": "schema",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "title", "service_id"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                "minLength": 1
+              },
+              "title": { "type": "string", "minLength": 1 },
+              "service_id": {
+                "description": "Id of an included service.",
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "reimbursement": {
+      "description": "Pass-through costs for the next invoice. Leave tax off until the amount is known. Set billed true after the invoice is sent.",
+      "type": "array",
+      "items": {
+        "x-tombi-table-keys-order": "schema",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "amount"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "minLength": 1
+          },
+          "title": { "type": "string", "minLength": 1 },
+          "amount": { "$ref": "#/$defs/money" },
+          "tax": {
+            "description": "Sales tax. Omit until known. Zero means no tax was charged.",
+            "oneOf": [
+              { "type": "integer", "minimum": 0 },
+              { "type": "string", "pattern": "^\\d+(?:\\.\\d+)?$" }
+            ]
+          },
+          "tax_estimated": {
+            "description": "True when tax is an estimate and the item has not been ordered.",
+            "type": "boolean"
+          },
+          "shipping": {
+            "description": "Shipping. Use 0 when shipping is free. Omit until known.",
+            "oneOf": [
+              { "type": "integer", "minimum": 0 },
+              { "type": "string", "pattern": "^\\d+(?:\\.\\d+)?$" }
+            ]
+          },
+          "vendor": { "type": "string" },
+          "url": { "type": "string" },
+          "billed": { "type": "boolean" }
+        }
+      }
+    },
+    "added": {
+      "description": "Work outside the standing list. Omit disposition until it is classified.",
+      "type": "array",
+      "items": {
+        "x-tombi-table-keys-order": "schema",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "minLength": 1
+          },
+          "title": { "type": "string", "minLength": 1 },
+          "disposition": {
+            "description": "retainer folds into the fee. additional is billed at the hourly rate.",
+            "type": "string",
+            "enum": ["retainer", "additional"]
+          },
+          "hours": {
+            "description": "Required by billing when disposition is additional. Quote fractions, such as \"1.5\".",
+            "allOf": [{ "$ref": "#/$defs/money" }]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "money": {
+      "description": "A positive decimal. Quote it, for example \"150\" or \"2000.00\". A bare 150.00 is a float and is rejected. A whole number may be unquoted.",
+      "oneOf": [
+        { "type": "integer", "minimum": 1 },
+        {
+          "type": "string",
+          "pattern": "^(?!0+(?:\\.0+)?$)\\d+(?:\\.\\d+)?$"
+        }
+      ]
+    }
+  }
+}

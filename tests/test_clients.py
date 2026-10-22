@@ -4,21 +4,24 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
+from src.invoice.client_store import TomlClientDirectory
 from src.invoice.clients import (
     AddedWorkItem,
     Agreement,
     AgreementDirectory,
     BillingCadence,
     ClientCompany,
-    ClientContact,
     ClientDirectory,
+    ClientRecord,
     IncludedService,
-    InvoiceRoute,
     RegularWorkItem,
     WorkDisposition,
+    draft_client_invoice,
     draft_retainer_invoice,
     mail_recipients,
+    mark_reimbursements_billed,
 )
+from src.invoice.models import Invoice
 
 REGULAR = (
     "Weekly end-to-end tests suite execution.",
@@ -35,43 +38,8 @@ CAMPAIGN_PREP = "Prep site readiness plan for upcoming marketing campaign."
 
 
 def higginbotham() -> tuple[ClientCompany, Agreement, list[AddedWorkItem]]:
-    company = ClientCompany(
-        id="higginbotham",
-        name="Higginbotham",
-        cocli_domain="higginbotham.net",
-        contacts=[
-            ClientContact(
-                id="vendor-payables",
-                name="Vendor Payables",
-                email="vendorpayables@higginbotham.net",
-                role="Accounts Payable",
-                invoice_route=InvoiceRoute.to,
-            ),
-            ClientContact(
-                id="agerber",
-                email="agerber@higginbotham.net",
-                invoice_route=InvoiceRoute.cc,
-            ),
-        ],
-    )
-    agreement = Agreement(
-        id="higginbotham-retainer",
-        company_id="higginbotham",
-        cadence=BillingCadence.monthly,
-        fee=Decimal("2000"),
-        included_hours=Decimal("10"),
-        additional_hourly_rate=Decimal("150"),
-        included_services=[IncludedService(id="regular-maintenance", title="Regular maintenance")],
-        regular_work=[
-            RegularWorkItem(id=f"regular-{index}", title=title, service_id="regular-maintenance")
-            for index, title in enumerate(REGULAR, start=1)
-        ],
-    )
-    added = [
-        AddedWorkItem(id="user-support", title=USER_SUPPORT),
-        AddedWorkItem(id="campaign-prep", title=CAMPAIGN_PREP),
-    ]
-    return company, agreement, added
+    record = TomlClientDirectory().load("higginbotham")
+    return record.company, record.agreement, record.added
 
 
 def test_higginbotham_agreement_and_recipients() -> None:
@@ -175,3 +143,34 @@ def test_directories_are_protocols() -> None:
     assert isinstance(directory, ClientDirectory)
     assert isinstance(directory, AgreementDirectory)
     assert directory.get_company("higginbotham").name == "Higginbotham"
+
+
+def test_ups_stays_off_the_invoice_until_tax_is_known() -> None:
+    record = TomlClientDirectory().load("higginbotham")
+    record = record.model_copy(update={"added": []})
+
+    def draft(source: ClientRecord) -> Invoice:
+        return draft_client_invoice(
+            source,
+            invoice_id="1062",
+            issue_date=date(2026, 10, 31),
+            due_date=date(2026, 11, 30),
+        )
+
+    invoice = draft(record)
+    ups = invoice.line_items[-1]
+    assert ups.product == "CyberPower CP1500PFCLCD PFC Sinewave UPS"
+    assert ups.total == Decimal("258.55")
+    assert "estimated tax 18.60" in ups.description
+    assert "Shipping 0.00" in ups.description
+    assert "https://www.amazon.com/dp/B00429N19W" in ups.description
+
+    without_tax = record.model_copy(
+        update={"reimbursements": [record.reimbursements[0].model_copy(update={"tax": None})]}
+    )
+    with pytest.raises(ValueError, match="needs tax"):
+        draft(without_tax)
+
+    sent = mark_reimbursements_billed(record, {"cyberpower-cp1500pfclcd"})
+    again = draft(sent)
+    assert [item.product for item in again.line_items] == ["Retainer"]

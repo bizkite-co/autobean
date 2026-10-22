@@ -10,6 +10,7 @@ import rich_click as click
 from rich.box import Box
 
 from src.adapters.plaid_source import PlaidClientFactory
+from src.cli.clients import register as register_clients
 from src.cli.console import console
 from src.cli.stores import LocalCursorStore, LocalDedupStore
 from src.orchestrator.sync import PlaidSyncOrchestrator, SyncResult
@@ -256,13 +257,35 @@ def check() -> None:
 
 
 @cli.command("send-test")
-def send_test() -> None:
-    """Email a sample invoice to the configured test recipient."""
-    from src.invoice.mail import send_test_invoice
-    from src.invoice.settings import INVOICE_TEST_TO_EMAIL
+@click.argument("client_id", required=False)
+@click.option("--to", "to_email", default=None, help="Recipient email. Defaults to test@bizkite.net.")
+@click.option("--pdf", is_flag=True, help="Render PDF only without sending email.")
+@click.option("--output", "output_file", default=None, help="Save the PDF to this path.")
+def send_test(client_id: str | None, to_email: str | None, pdf: bool, output_file: str | None) -> None:
+    """Email a sample invoice (or specific client invoice) to the configured test recipient."""
+    from pathlib import Path
 
-    message_id = send_test_invoice()
-    console.print(f"Sent test invoice to [info]{INVOICE_TEST_TO_EMAIL}[/] [dim]{message_id}[/]")
+    from src.invoice.generator import generate_invoice_pdf
+    from src.invoice.mail import client_test_invoice, send_invoice_email, test_invoice
+    from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
+
+    target_email = to_email or INVOICE_TEST_TO_EMAIL
+
+    if client_id:
+        invoice = client_test_invoice(client_id, to_email=target_email)
+    else:
+        invoice = test_invoice().model_copy(update={"client_email": target_email})
+
+    if pdf or output_file:
+        pdf_bytes = generate_invoice_pdf(invoice)
+        out_path = Path(output_file or f"{client_id or 'test'}-invoice.pdf")
+        out_path.write_bytes(pdf_bytes)
+        console.print(f"Rendered invoice PDF for [info]{invoice.client_name}[/] to [success]{out_path}[/]")
+        if pdf and not to_email:
+            return
+
+    message_id = send_invoice_email(invoice, to_email=target_email, from_email=INVOICE_FROM_EMAIL)
+    console.print(f"Sent {invoice.client_name} test invoice to [info]{target_email}[/] [dim]{message_id}[/]")
 
 
 @cli.command("mail-audit")
@@ -282,6 +305,9 @@ def mail_audit(sender: str | None, recipient: str | None, days: int, subject: st
         subject=subject,
     )
     console.print(report)
+
+
+register_clients(cli)
 
 
 @cli.command()

@@ -1,0 +1,93 @@
+#:schema ./client.schema.json
+# Client descriptor for Autobean. Tombi uses the schema above while you edit.
+# The company and agreement are the standing contract. Regular work is included in the fee.
+# Leave [[added]] unclassified until you run: ab client classify <company-id>
+# [[reimbursement]] is a pass-through charge. Leave tax off until the amount is known.
+# Quote money as decimals, for example "150.00". A bare 150.00 is a float and is rejected.
+
+[company]
+id = "higginbotham"
+name = "Higginbotham"
+cocli_domain = "higginbotham.net"
+
+[[company.contacts]]
+id = "vendor-payables"
+email = "vendorpayables@higginbotham.net"
+name = "Vendor Payables"
+role = "Accounts Payable"
+invoice_route = "to"
+
+[[company.contacts]]
+id = "agerber"
+email = "agerber@higginbotham.net"
+invoice_route = "cc"
+
+[agreement]
+id = "higginbotham-retainer"
+company_id = "higginbotham"
+cadence = "monthly"
+fee = "2000"
+included_hours = "10"
+additional_hourly_rate = "150"
+
+[[agreement.included_services]]
+id = "regular-maintenance"
+title = "Regular maintenance"
+
+[[agreement.regular_work]]
+id = "regular-1"
+title = "Weekly end-to-end tests suite execution."
+service_id = "regular-maintenance"
+
+[[agreement.regular_work]]
+id = "regular-2"
+title = "Automate Daily DB backups."
+service_id = "regular-maintenance"
+
+[[agreement.regular_work]]
+id = "regular-3"
+title = "Automate UAT EC2 Promotion as a deployment."
+service_id = "regular-maintenance"
+
+[[agreement.regular_work]]
+id = "regular-4"
+title = "Automate detailed daily tests."
+service_id = "regular-maintenance"
+
+[[agreement.regular_work]]
+id = "regular-5"
+title = "Linux OS upgrade from sunsetted version to LTS."
+service_id = "regular-maintenance"
+
+[[agreement.regular_work]]
+id = "regular-6"
+title = "Regular system maintenance."
+service_id = "regular-maintenance"
+
+[[agreement.regular_work]]
+id = "regular-7"
+title = "Uptime monitoring."
+service_id = "regular-maintenance"
+
+[[agreement.regular_work]]
+id = "regular-8"
+title = "System anomaly detection monitoring."
+service_id = "regular-maintenance"
+
+[[added]]
+id = "user-support"
+title = "User maintenance support."
+
+[[added]]
+id = "campaign-prep"
+title = "Prep site readiness plan for upcoming marketing campaign."
+
+[[reimbursement]]
+id = "cyberpower-cp1500pfclcd"
+title = "CyberPower CP1500PFCLCD PFC Sinewave UPS"
+amount = "239.95"
+tax = "18.60"
+tax_estimated = true
+shipping = "0.00"
+vendor = "Amazon"
+url = "https://www.amazon.com/dp/B00429N19W"

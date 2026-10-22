@@ -1,0 +1,187 @@
+import json
+import tomllib
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+from jsonschema.validators import extend
+
+from src.invoice.client_store import (
+    TomlClientDirectory,
+    classify_added,
+    interview_classification,
+    interview_client,
+    parse_client_toml,
+    render_client_toml,
+    review_client,
+)
+from src.invoice.clients import AgreementDirectory, ClientDirectory, WorkDisposition
+
+
+class ScriptedAsk:
+    def __init__(self, steps: list[tuple[str, object]]) -> None:
+        self._steps = list(steps)
+
+    def _pop(self, kind: str) -> object:
+        got, value = self._steps.pop(0)
+        if got != kind:
+            raise AssertionError(f"expected {kind}, script has {got}")
+        return value
+
+    def text(self, label: str, default: str = "") -> str:
+        value = self._pop("text")
+        if value == "" and default:
+            return default
+        return str(value)
+
+    def choose(self, label: str, options: tuple[str, ...], default: str) -> str:
+        value = str(self._pop("choose"))
+        if value not in options:
+            raise AssertionError(value)
+        return value
+
+    def yes(self, label: str, default: bool = False) -> bool:
+        return bool(self._pop("yes"))
+
+
+def _client_schema() -> Draft202012Validator:
+    """Validate as Tombi does: a TOML float is not an integer, even when it is whole."""
+    schema = json.loads(TomlClientDirectory().root.joinpath("client.schema.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    type_checker = Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer",
+        lambda _checker, instance: isinstance(instance, int) and not isinstance(instance, bool),
+    )
+    return extend(Draft202012Validator, type_checker=type_checker)(schema)
+
+
+def test_higginbotham_matches_the_shared_schema() -> None:
+    directory = TomlClientDirectory()
+    text = directory.path_for("higginbotham").read_text(encoding="utf-8")
+    validator = _client_schema()
+    validator.validate(tomllib.loads(text))
+
+    broken = tomllib.loads(text)
+    broken["agreement"]["fee"] = 2000.0
+    assert list(validator.iter_errors(broken))
+    broken["agreement"]["fee"] = "2000"
+    broken["company"]["contacts"][0]["invoice_route"] = "bcc"
+    assert list(validator.iter_errors(broken))
+    assert text.startswith("#:schema ./client.schema.json\n")
+
+
+def test_higginbotham_file_round_trips() -> None:
+    directory = TomlClientDirectory()
+    record = directory.load("higginbotham")
+    path = directory.path_for("higginbotham")
+
+    assert render_client_toml(record) == path.read_text(encoding="utf-8")
+    assert [item.disposition for item in record.added] == [None, None]
+    assert review_client(record) == [
+        "unclassified added work: User maintenance support.",
+        "unclassified added work: Prep site readiness plan for upcoming marketing campaign.",
+        "estimated tax: CyberPower CP1500PFCLCD PFC Sinewave UPS 18.60",
+    ]
+    ups = record.reimbursements[0]
+    assert ups.amount == Decimal("239.95")
+    assert ups.tax == Decimal("18.60")
+    assert ups.tax_estimated is True
+    assert ups.shipping == Decimal("0.00")
+    assert ups.total == Decimal("258.55")
+    assert ups.billed is False
+    assert isinstance(directory, ClientDirectory)
+    assert isinstance(directory, AgreementDirectory)
+
+
+def test_money_floats_are_rejected() -> None:
+    text = TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8")
+    text = text.replace('fee = "2000"', "fee = 2000.0")
+    with pytest.raises(ValueError, match="quote fee"):
+        parse_client_toml(text)
+
+
+def test_company_id_must_match_the_file_name(tmp_path: Path) -> None:
+    directory = TomlClientDirectory(tmp_path)
+    record = TomlClientDirectory().load("higginbotham")
+    path = tmp_path / "other.toml"
+    path.write_text(render_client_toml(record), encoding="utf-8")
+    with pytest.raises(ValueError, match="company id"):
+        directory.load("other")
+
+
+def test_classify_keeps_retainer_hours_off_the_file(tmp_path: Path) -> None:
+    directory = TomlClientDirectory(tmp_path)
+    record = TomlClientDirectory().load("higginbotham")
+    classified = classify_added(record, "user-support", WorkDisposition.retainer, Decimal("4"))
+    classified = classify_added(classified, "campaign-prep", WorkDisposition.additional, Decimal("2"))
+    directory.save(classified)
+    loaded = directory.load("higginbotham")
+
+    assert loaded.added[0].disposition == WorkDisposition.retainer
+    assert loaded.added[0].hours is None
+    assert loaded.added[1].hours == Decimal("2")
+    user_block = directory.path_for("higginbotham").read_text(encoding="utf-8").split('id = "user-support"', 1)[1]
+    user_block = user_block.split("[[added]]", 1)[0]
+    assert "hours" not in user_block
+
+
+def test_interview_writes_a_descriptor(tmp_path: Path) -> None:
+    notes: list[str] = []
+    ask = ScriptedAsk(
+        [
+            ("text", "acme"),
+            ("text", "Acme Co"),
+            ("text", "acme.example"),
+            ("text", "ap@acme.example"),
+            ("text", "Accounts Payable"),
+            ("text", "Billing"),
+            ("choose", "to"),
+            ("text", ""),
+            ("yes", False),
+            ("text", ""),
+            ("choose", "yearly"),
+            ("text", "nope"),
+            ("text", "12000"),
+            ("text", "40"),
+            ("text", "175"),
+            ("text", "Support"),
+            ("text", ""),
+            ("yes", False),
+            ("yes", True),
+            ("text", "Weekly checks."),
+            ("yes", False),
+            ("yes", True),
+            ("text", "Rush cutover."),
+            ("text", ""),
+            ("yes", False),
+        ]
+    )
+    record = interview_client(ask, notes.append)
+    path = TomlClientDirectory(tmp_path).save(record)
+
+    assert not ask._steps
+    assert notes == ["Fee must be a number greater than zero."]
+    assert path.name == "acme.toml"
+    loaded = parse_client_toml(path.read_text(encoding="utf-8"))
+    assert loaded.company.cocli_domain == "acme.example"
+    assert loaded.agreement.cadence.value == "yearly"
+    assert loaded.agreement.fee == Decimal("12000")
+    assert loaded.agreement.regular_work[0].title == "Weekly checks."
+    assert loaded.added[0].disposition is None
+    assert loaded.added[0].title == "Rush cutover."
+
+
+def test_interview_classification_can_leave_work_unclassified() -> None:
+    record = TomlClientDirectory().load("higginbotham")
+    ask = ScriptedAsk(
+        [
+            ("choose", "unclassified"),
+            ("choose", "additional"),
+            ("text", "1.5"),
+        ]
+    )
+    updated = interview_classification(record, ask)
+    assert updated.added[0].disposition is None
+    assert updated.added[1].disposition == WorkDisposition.additional
+    assert updated.added[1].hours == Decimal("1.5")

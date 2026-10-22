@@ -24,6 +24,7 @@ dev = [
     "pytest-cov>=5",
     "mypy>=1.0",
     "ruff>=0.6",
+    "jsonschema>=4.23",
 ]
 
 [tool.pytest.ini_options]

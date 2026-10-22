@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import boto3
 
+from src.invoice.email_renderer import render_invoice_email, render_plain_text
 from src.invoice.generator import generate_invoice_pdf
 from src.invoice.models import Invoice
 from src.invoice.transport import send_message
@@ -61,12 +62,19 @@ def _recipient(invoice: Invoice) -> str:
 
 
 def _raw_message(invoice: Invoice, from_email: str, to_email: str, pdf: bytes) -> str:
-    message = MIMEMultipart()
+    message = MIMEMultipart("mixed")
     message["Subject"] = f"Invoice {invoice.invoice_id}"
     message["From"] = from_email
     message["To"] = to_email
     message["Message-ID"] = f"<{uuid4()}@bizkite.net>"
-    message.attach(MIMEText(_body(invoice), "plain"))
+
+    # Render alternative parts: plain text and responsive HTML
+    plain, rich_html = render_invoice_email(invoice)
+    alt = MIMEMultipart("alternative")
+    alt.attach(MIMEText(plain, "plain", "utf-8"))
+    alt.attach(MIMEText(rich_html, "html", "utf-8"))
+    message.attach(alt)
+
     attachment = MIMEApplication(pdf, _subtype="pdf")
     attachment.add_header(
         "Content-Disposition",
@@ -78,13 +86,4 @@ def _raw_message(invoice: Invoice, from_email: str, to_email: str, pdf: bytes) -
 
 
 def _body(invoice: Invoice) -> str:
-    lines = [
-        f"Invoice {invoice.invoice_id}",
-        f"Bill to: {invoice.resolved_bill_to().name}",
-        f"Issue date: {invoice.issue_date.isoformat()}",
-        f"Due date: {invoice.due_date.isoformat()}",
-        f"Total: {invoice.subtotal}",
-    ]
-    if invoice.pay_url:
-        lines.append(f"View and pay: {invoice.pay_url}")
-    return "\n".join(lines) + "\n"
+    return render_plain_text(invoice)
