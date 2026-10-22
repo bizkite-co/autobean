@@ -39,3 +39,5 @@ ledger/*.beancount
 !ledger/main.beancount
 
 .task-agent/tasks/
+tmp/*
+.gwt

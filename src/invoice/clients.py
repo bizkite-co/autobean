@@ -10,7 +10,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.invoice.models import Invoice, LineItem, Party, _validate_email
 
@@ -124,6 +124,34 @@ class RegularWorkItem(BaseModel):
         return text
 
 
+class Reimbursement(BaseModel):
+    """A pass-through cost. Tax stays empty until the amount is known."""
+
+    id: str
+    title: str
+    amount: Decimal = Field(gt=0)
+    tax: Decimal | None = Field(default=None, ge=0)
+    tax_estimated: bool = False
+    shipping: Decimal | None = Field(default=None, ge=0)
+    vendor: str = ""
+    url: str = ""
+    billed: bool = False
+
+    @field_validator("id", "title")
+    @classmethod
+    def required_text(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("must be non-empty")
+        return text
+
+    @property
+    def total(self) -> Decimal | None:
+        if self.tax is None or self.shipping is None:
+            return None
+        return self.amount + self.tax + self.shipping
+
+
 class AddedWorkItem(BaseModel):
     """Work outside the standing list. It must be classified before it is billed."""
 
@@ -172,6 +200,38 @@ class Agreement(BaseModel):
         return self
 
 
+class ClientRecord(BaseModel):
+    """One client descriptor: the company, its agreement, and open charges."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    company: ClientCompany
+    agreement: Agreement
+    added: list[AddedWorkItem] = Field(default_factory=list)
+    reimbursements: list[Reimbursement] = Field(default_factory=list, validation_alias="reimbursement")
+
+    @model_validator(mode="after")
+    def record_is_consistent(self) -> ClientRecord:
+        if self.agreement.company_id != self.company.id:
+            raise ValueError("agreement is for a different company")
+        _unique_ids("contact", [contact.id for contact in self.company.contacts])
+        _unique_ids("regular work", [item.id for item in self.agreement.regular_work])
+        _unique_ids("added work", [item.id for item in self.added])
+        _unique_ids("reimbursement", [item.id for item in self.reimbursements])
+        return self
+
+
+def _unique_ids(kind: str, ids: list[str]) -> None:
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for item_id in ids:
+        if item_id in seen:
+            duplicates.append(item_id)
+        seen.add(item_id)
+    if duplicates:
+        raise ValueError(f"{kind} ids must be unique: {duplicates}")
+
+
 class MailRecipients(BaseModel):
     to: list[str]
     cc: list[str] = Field(default_factory=list)
@@ -204,6 +264,58 @@ def mail_recipients(company: ClientCompany) -> MailRecipients:
     return MailRecipients(to=to, cc=cc)
 
 
+def add_reimbursement(record: ClientRecord, item: Reimbursement) -> ClientRecord:
+    """Queue a pass-through charge. The same id cannot be added twice."""
+    updated = record.model_copy(update={"reimbursements": [*record.reimbursements, item]})
+    return ClientRecord.model_validate(updated.model_dump())
+
+
+def set_reimbursement_tax(record: ClientRecord, item_id: str, tax: Decimal) -> ClientRecord:
+    """Fill in sales tax so the charge can go on an invoice."""
+    found = False
+    items: list[Reimbursement] = []
+    for item in record.reimbursements:
+        if item.id != item_id:
+            items.append(item)
+            continue
+        found = True
+        items.append(item.model_copy(update={"tax": tax}))
+    if not found:
+        raise KeyError(item_id)
+    updated = record.model_copy(update={"reimbursements": items})
+    return ClientRecord.model_validate(updated.model_dump())
+
+
+def mark_reimbursements_billed(record: ClientRecord, item_ids: set[str]) -> ClientRecord:
+    """Keep a sent charge from appearing on the next invoice."""
+    items = [
+        item.model_copy(update={"billed": True}) if item.id in item_ids else item for item in record.reimbursements
+    ]
+    return record.model_copy(update={"reimbursements": items})
+
+
+def draft_client_invoice(
+    record: ClientRecord,
+    *,
+    invoice_id: str,
+    issue_date: date,
+    due_date: date,
+    issuer: Party | None = None,
+) -> Invoice:
+    """Draft the next invoice from the client descriptor."""
+    open_charges = [item for item in record.reimbursements if not item.billed]
+    return draft_retainer_invoice(
+        record.company,
+        record.agreement,
+        record.added,
+        reimbursements=open_charges,
+        invoice_id=invoice_id,
+        issue_date=issue_date,
+        due_date=due_date,
+        issuer=issuer,
+    )
+
+
 def draft_retainer_invoice(
     company: ClientCompany,
     agreement: Agreement,
@@ -213,8 +325,9 @@ def draft_retainer_invoice(
     issue_date: date,
     due_date: date,
     issuer: Party | None = None,
+    reimbursements: list[Reimbursement] | None = None,
 ) -> Invoice:
-    """One retainer line, plus hourly lines for added work that is outside the fee."""
+    """One retainer line, hourly lines, and reimbursement lines that have tax."""
     if agreement.company_id != company.id:
         raise ValueError("agreement is for a different company")
     unclassified = [item.title for item in added if item.disposition is None]
@@ -225,6 +338,14 @@ def draft_retainer_invoice(
     ]
     if missing_hours:
         raise ValueError(f"additional work needs hours: {missing_hours}")
+    charges = reimbursements or []
+    open_charges = [item for item in charges if not item.billed]
+    needs_tax = [item.title for item in open_charges if item.tax is None]
+    if needs_tax:
+        raise ValueError(f"reimbursement needs tax: {needs_tax}")
+    needs_shipping = [item.title for item in open_charges if item.shipping is None]
+    if needs_shipping:
+        raise ValueError(f"reimbursement needs shipping: {needs_shipping}")
 
     recipients = mail_recipients(company)
     retainer_items = [item.title for item in agreement.regular_work]
@@ -248,6 +369,27 @@ def draft_retainer_invoice(
                 description=item.title,
                 quantity=item.hours,
                 unit_price=agreement.additional_hourly_rate,
+            )
+        )
+    for charge in charges:
+        if charge.billed:
+            continue
+        assert charge.tax is not None
+        assert charge.shipping is not None
+        tax_label = "estimated tax" if charge.tax_estimated else "tax"
+        detail = f"Reimbursement.\n\n{charge.title}"
+        if charge.vendor:
+            detail += f"\n\nVendor: {charge.vendor}"
+        if charge.url:
+            detail += f"\n{charge.url}"
+        detail += f"\n\nItem {charge.amount} plus {tax_label} {charge.tax}."
+        detail += f"\nShipping {charge.shipping}."
+        lines.append(
+            LineItem(
+                product=charge.title,
+                description=detail,
+                quantity=Decimal("1"),
+                unit_price=charge.amount + charge.tax + charge.shipping,
             )
         )
     return Invoice(

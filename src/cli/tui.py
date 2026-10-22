@@ -13,6 +13,7 @@ COMMANDS = (
     ("check", "Validate the ledger with bean-check"),
     ("send-test", "Email a sample invoice to the test recipient"),
     ("mail-audit", "Trace a sent invoice in Exchange Online"),
+    ("client", "Create and classify client descriptors"),
     ("tui", "Open this terminal UI"),
 )
 

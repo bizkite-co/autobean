@@ -88,8 +88,45 @@ def test_office365_sends_with_graph(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(sent, bytes)
     body = json.loads(sent.decode())
     assert body["message"]["subject"] == "Invoice TEST"
+    assert body["message"]["body"]["contentType"] == "Text"
     assert body["message"]["toRecipients"][0]["emailAddress"]["address"] == "test@bizkite.net"
     assert body["saveToSentItems"] is True
+
+
+def test_office365_sends_html_body_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("INVOICE_MAIL_TRANSPORT", raising=False)
+    monkeypatch.setenv("INVOICE_GRAPH_CLIENT_SECRET", "graph-secret")
+    requests: list[urllib.request.Request] = []
+
+    def urlopen(request: urllib.request.Request, timeout: int = 30) -> _Resp:
+        del timeout
+        requests.append(request)
+        if request.full_url.endswith("/token"):
+            return _Resp(b'{"access_token":"token-1"}')
+        return _Resp(b"")
+
+    monkeypatch.setattr("src.invoice.graph_mail.urllib.request.urlopen", urlopen)
+
+    raw_html = (
+        "Message-ID: <abc@bizkite.net>\n"
+        "Subject: Invoice TEST\n"
+        "MIME-Version: 1.0\n"
+        "Content-Type: multipart/alternative; boundary=\"boundary42\"\n\n"
+        "--boundary42\n"
+        "Content-Type: text/plain; charset=\"utf-8\"\n\n"
+        "plain text\n"
+        "--boundary42\n"
+        "Content-Type: text/html; charset=\"utf-8\"\n\n"
+        "<h1>Hello HTML</h1>\n"
+        "--boundary42--\n"
+    )
+    send_message("mark@bizkite.net", "test@bizkite.net", raw_html)
+
+    sent = requests[1].data
+    assert isinstance(sent, bytes)
+    body = json.loads(sent.decode())
+    assert body["message"]["body"]["contentType"] == "HTML"
+    assert "<h1>Hello HTML</h1>" in body["message"]["body"]["content"]
 
 
 def test_google_uses_gmail_submission(monkeypatch: pytest.MonkeyPatch) -> None:

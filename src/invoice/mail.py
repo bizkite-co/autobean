@@ -44,3 +44,51 @@ def test_invoice() -> Invoice:
 def send_test_invoice() -> str:
     """Send the sample invoice from INVOICE_FROM_EMAIL to INVOICE_TEST_TO_EMAIL."""
     return send_invoice_email(test_invoice(), to_email=INVOICE_TEST_TO_EMAIL, from_email=INVOICE_FROM_EMAIL)
+
+
+def client_test_invoice(
+    client_id: str,
+    *,
+    to_email: str = INVOICE_TEST_TO_EMAIL,
+    invoice_id: str = "TEST-1062",
+) -> Invoice:
+    """Build a test invoice for a registered client, addressed safely to to_email."""
+    from src.invoice.client_store import TomlClientDirectory
+    from src.invoice.clients import WorkDisposition, draft_retainer_invoice
+
+    record = TomlClientDirectory().load(client_id)
+    # In test mode, treat unclassified added work as retainer disposition so layout renders
+    added = [
+        item.model_copy(update={"disposition": WorkDisposition.retainer}) if item.disposition is None else item
+        for item in record.added
+    ]
+    today = date.today()
+    return draft_retainer_invoice(
+        record.company,
+        record.agreement,
+        added,
+        reimbursements=record.reimbursements,
+        invoice_id=invoice_id,
+        issue_date=today,
+        due_date=today,
+        issuer=Party(
+            name="BizKite LLC",
+            address_lines=["2108 N ST #7694", "Sacramento, CA 95816"],
+            email=INVOICE_FROM_EMAIL,
+            phone="+1 (714) 900-3710",
+            website="https://bizkite.net",
+        ),
+    ).model_copy(update={"client_email": to_email})
+
+
+def send_client_test_invoice(
+    client_id: str,
+    *,
+    to_email: str = INVOICE_TEST_TO_EMAIL,
+    from_email: str = INVOICE_FROM_EMAIL,
+    invoice_id: str = "TEST-1062",
+) -> tuple[Invoice, str]:
+    """Render and send a test invoice for a client to the test recipient. Returns (invoice, message_id)."""
+    invoice = client_test_invoice(client_id, to_email=to_email, invoice_id=invoice_id)
+    msg_id = send_invoice_email(invoice, to_email=to_email, from_email=from_email)
+    return invoice, msg_id

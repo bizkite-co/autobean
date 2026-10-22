@@ -76,10 +76,10 @@ def _client_secret() -> str:
 
 def _payload(raw_message: str, to_email: str) -> dict[str, object]:
     message = message_from_string(raw_message)
-    body, attachments = _parts(message)
+    body_content, content_type, attachments = _parts(message)
     graph_message: dict[str, object] = {
         "subject": str(message["Subject"] or "Invoice"),
-        "body": {"contentType": "Text", "content": body},
+        "body": {"contentType": content_type, "content": body_content},
         "toRecipients": [{"emailAddress": {"address": to_email}}],
     }
     if attachments:
@@ -87,15 +87,18 @@ def _payload(raw_message: str, to_email: str) -> dict[str, object]:
     return {"message": graph_message, "saveToSentItems": True}
 
 
-def _parts(message: Message) -> tuple[str, list[dict[str, str]]]:
-    body = ""
+def _parts(message: Message) -> tuple[str, str, list[dict[str, str]]]:
+    plain_body = ""
+    html_body = ""
     attachments: list[dict[str, str]] = []
     for part in message.walk():
         if part.is_multipart():
             continue
         kind = part.get_content_type()
-        if kind == "text/plain" and not body:
-            body = _text(part)
+        if kind == "text/html" and not html_body:
+            html_body = _text(part)
+        elif kind == "text/plain" and not plain_body:
+            plain_body = _text(part)
         elif kind == "application/pdf":
             data = part.get_payload(decode=True)
             pdf = data if isinstance(data, bytes) else b""
@@ -108,7 +111,9 @@ def _parts(message: Message) -> tuple[str, list[dict[str, str]]]:
                     "contentBytes": base64.b64encode(pdf).decode("ascii"),
                 }
             )
-    return body, attachments
+    if html_body:
+        return html_body, "HTML", attachments
+    return plain_body, "Text", attachments
 
 
 def _text(part: Message) -> str:

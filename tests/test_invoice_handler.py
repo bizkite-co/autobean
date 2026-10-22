@@ -67,12 +67,19 @@ def test_handler_stores_pdf_and_sends_raw_email(monkeypatch: pytest.MonkeyPatch)
     attachment = next(part for part in parsed.walk() if part.get_content_type() == "application/pdf")
     assert attachment.get_payload(decode=True) == PDF
     assert attachment.get_filename() == "invoice-1061.pdf"
-    body_part = parsed.get_payload(0)
-    assert not isinstance(body_part, str)
-    body = body_part.get_payload()
-    assert isinstance(body, str)
-    assert "https://bizkite.net/pay/1061" in body
-    assert "2000.00" in body
+    alt_part = parsed.get_payload(0)
+    assert not isinstance(alt_part, str)
+    assert alt_part.get_content_type() == "multipart/alternative"
+    plain_part = next(part for part in parsed.walk() if part.get_content_type() == "text/plain")
+    html_part = next(part for part in parsed.walk() if part.get_content_type() == "text/html")
+    plain_text = (plain_part.get_payload(decode=True) or b"").decode("utf-8")
+    html_text = (html_part.get_payload(decode=True) or b"").decode("utf-8")
+    assert "https://bizkite.net/pay/1061" in plain_text
+    assert "2,000.00" in plain_text
+    assert "https://bizkite.net/pay/1061" in html_text
+    assert "$2,000.00" in html_text
+    assert "Invoice Breakdown" in html_text
+    assert "Amount Due" in html_text
     assert result == {
         "status": "ok",
         "invoice_id": "1061",
