@@ -261,7 +261,8 @@ def check() -> None:
 @click.option("--to", "to_email", default=None, help="Recipient email. Defaults to test@bizkite.net.")
 @click.option("--pdf", is_flag=True, help="Render PDF only without sending email.")
 @click.option("--output", "output_file", default=None, help="Save the PDF to this path.")
-def send_test(client_id: str | None, to_email: str | None, pdf: bool, output_file: str | None) -> None:
+@click.option("--stripe", is_flag=True, help="Create and attach a hosted Stripe Checkout link.")
+def send_test(client_id: str | None, to_email: str | None, pdf: bool, output_file: str | None, stripe: bool) -> None:
     """Email a sample invoice (or specific client invoice) to the configured test recipient."""
     from pathlib import Path
 
@@ -275,6 +276,11 @@ def send_test(client_id: str | None, to_email: str | None, pdf: bool, output_fil
         invoice = client_test_invoice(client_id, to_email=target_email)
     else:
         invoice = test_invoice().model_copy(update={"client_email": target_email})
+
+    if stripe:
+        from src.invoice.stripe_checkout import attach_checkout_session
+        invoice = attach_checkout_session(invoice)
+        console.print(f"Created Stripe Checkout Session: [info]{invoice.pay_url}[/]")
 
     if pdf or output_file:
         pdf_bytes = generate_invoice_pdf(invoice)
