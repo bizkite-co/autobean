@@ -92,6 +92,19 @@ td {
   border-bottom: 1px solid #ddd;
 }
 
+th.desc, td.desc {
+  padding-right: 14px;
+}
+
+th.qty, td.qty {
+  padding-right: 8px;
+}
+
+th.money, td.money {
+  padding-left: 8px;
+  padding-right: 4px;
+}
+
 tr {
   break-inside: avoid;
   page-break-inside: avoid;
@@ -99,11 +112,11 @@ tr {
 
 .col-num { width: 4%; }
 .col-date { width: 9%; }
-.col-product { width: 16%; }
-.col-desc { width: 45%; }
-.col-qty { width: 6%; }
-.col-rate { width: 10%; }
-.col-amount { width: 10%; }
+.col-product { width: 17%; }
+.col-desc { width: 35%; }
+.col-qty { width: 5%; }
+.col-rate { width: 15%; }
+.col-amount { width: 15%; }
 
 .num {
   width: 4%;
