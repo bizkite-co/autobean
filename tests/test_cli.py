@@ -49,3 +49,15 @@ def test_tui_shows_commands_and_from_address() -> None:
             await pilot.press("q")
 
     asyncio.run(run())
+
+
+def test_send_test_with_stripe_option() -> None:
+    runner = CliRunner()
+    with (
+        patch("src.invoice.stripe_checkout.create_checkout_session", return_value="https://checkout.stripe.com/test"),
+        patch("src.invoice.mail.send_message", return_value="msg-test"),
+        patch("src.invoice.mail.generate_invoice_pdf", return_value=b"%PDF-test"),
+    ):
+        result = runner.invoke(cli, ["send-test", "--stripe", "--to", "test@bizkite.net"])
+    assert result.exit_code == 0
+    assert "https://checkout.stripe.com/test" in result.output
