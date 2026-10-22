@@ -81,25 +81,30 @@
     </tbody>
   </table>
 
-  <p class="totals"><span>Total</span> <strong>{{ invoice.subtotal | money }}</strong></p>
+  <div class="bottom-bar">
+    <div class="pay-section">
+      {% if (invoice.payment_methods and invoice.payment_methods.length > 0) or invoice.pay_url %}
+      <h2>Ways to pay</h2>
+      {% if invoice.payment_methods and invoice.payment_methods.length > 0 %}
+      <ul class="pay-methods">
+        {% for method in invoice.payment_methods %}
+        <li>{{ method }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if invoice.pay_url %}
+      <p class="pay-wrap"><a class="pay" href="{{ invoice.pay_url }}">View and pay</a></p>
+      {% endif %}
+      {% endif %}
 
-  {% if (invoice.payment_methods and invoice.payment_methods.length > 0) or invoice.pay_url %}
-  <h2>Ways to pay</h2>
-  {% if invoice.payment_methods and invoice.payment_methods.length > 0 %}
-  <ul class="pay-methods">
-    {% for method in invoice.payment_methods %}
-    <li>{{ method }}</li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-  {% if invoice.pay_url %}
-  <p class="pay-wrap"><a class="pay" href="{{ invoice.pay_url }}">View and pay</a></p>
-  {% endif %}
-  {% endif %}
-
-  {% if invoice.notes %}
-  <h2>Note to customer</h2>
-  <p>{{ invoice.notes }}</p>
-  {% endif %}
+      {% if invoice.notes %}
+      <h2>Note to customer</h2>
+      <p>{{ invoice.notes }}</p>
+      {% endif %}
+    </div>
+    <div class="totals-section">
+      <p class="totals"><span>Total</span> <strong>{{ invoice.subtotal | money }}</strong></p>
+    </div>
+  </div>
 </body>
 </html>
