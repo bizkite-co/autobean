@@ -65,14 +65,18 @@ def client_test_invoice(
         for item in record.added
     ]
     today = date.today()
+    from datetime import timedelta
+    inv_id = (record.invoice and record.invoice.id) or invoice_id
+    issue_d = (record.invoice and record.invoice.date) or today
+    due_d = (record.invoice and record.invoice.due_date) or (issue_d + timedelta(days=record.agreement.net_days))
     return draft_retainer_invoice(
         record.company,
         record.agreement,
         added,
         reimbursements=record.reimbursements,
-        invoice_id=invoice_id,
-        issue_date=today,
-        due_date=today,
+        invoice_id=inv_id,
+        issue_date=issue_d,
+        due_date=due_d,
         issuer=Party(
             name="BizKite LLC",
             address_lines=["2108 N ST #7694", "Sacramento, CA 95816"],

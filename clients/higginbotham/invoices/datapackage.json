@@ -1,0 +1,22 @@
+{
+  "name": "higginbotham-invoices",
+  "resources": [
+    {
+      "name": "invoices",
+      "path": "invoices.usv",
+      "format": "csv",
+      "delimiter": "\u001f",
+      "schema": {
+        "fields": [
+          {"name": "invoice_id", "type": "string"},
+          {"name": "period", "type": "string"},
+          {"name": "issue_date", "type": "date"},
+          {"name": "due_date", "type": "date"},
+          {"name": "amount", "type": "number"},
+          {"name": "status", "type": "string"},
+          {"name": "file_path", "type": "string"}
+        ]
+      }
+    }
+  ]
+}

@@ -314,6 +314,8 @@ def mail_audit(sender: str | None, recipient: str | None, days: int, subject: st
 
 
 register_clients(cli)
+from src.cli.invoices import invoice
+cli.add_command(invoice)
 
 
 @cli.command()

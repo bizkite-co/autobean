@@ -6,6 +6,7 @@
 id = "higginbotham"
 name = "Higginbotham"
 cocli_domain = "higginbotham.net"
+address_lines = ["500 W. 13th St.", "Fort Worth, TX 76102"]
 
 [[company.contacts]]
 id = "vendor-payables"
@@ -26,6 +27,8 @@ cadence = "monthly"
 fee = "2000"
 included_hours = "10"
 additional_hourly_rate = "150"
+payment_terms = "Net 30"
+net_days = 30
 
 [[agreement.included_services]]
 id = "regular-maintenance"

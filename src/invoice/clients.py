@@ -6,6 +6,7 @@ a person slug, so the same Higginbotham can be joined later without a database.
 
 from __future__ import annotations
 
+import datetime as dt
 from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -13,9 +14,6 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.invoice.models import Invoice, LineItem, Party, _validate_email
-
-if TYPE_CHECKING:
-    from datetime import date
 
 
 class InvoiceRoute(StrEnum):
@@ -78,6 +76,7 @@ class ClientCompany(BaseModel):
     name: str
     contacts: list[ClientContact] = Field(default_factory=list)
     cocli_domain: str = ""
+    address_lines: list[str] = Field(default_factory=list)
 
     @field_validator("id", "name")
     @classmethod
@@ -179,6 +178,8 @@ class Agreement(BaseModel):
     fee: Decimal = Field(gt=0)
     included_hours: Decimal = Field(gt=0)
     additional_hourly_rate: Decimal = Field(gt=0)
+    payment_terms: str = "Net 30"
+    net_days: int = 30
     included_services: list[IncludedService]
     regular_work: list[RegularWorkItem] = Field(default_factory=list)
 
@@ -201,6 +202,16 @@ class Agreement(BaseModel):
         return self
 
 
+class PendingInvoiceMetadata(BaseModel):
+    """Header metadata for a specific billing event / invoice."""
+
+    id: str | None = None
+    date: dt.date | None = None
+    due_date: dt.date | None = None
+    period: str | None = None
+    notes: str = ""
+
+
 class ClientRecord(BaseModel):
     """One client descriptor: the company, its agreement, and open charges."""
 
@@ -210,6 +221,7 @@ class ClientRecord(BaseModel):
     agreement: Agreement
     added: list[AddedWorkItem] = Field(default_factory=list)
     reimbursements: list[Reimbursement] = Field(default_factory=list, validation_alias="reimbursement")
+    invoice: PendingInvoiceMetadata | None = None
 
     @model_validator(mode="after")
     def record_is_consistent(self) -> ClientRecord:
@@ -299,8 +311,8 @@ def draft_client_invoice(
     record: ClientRecord,
     *,
     invoice_id: str,
-    issue_date: date,
-    due_date: date,
+    issue_date: dt.date,
+    due_date: dt.date,
     issuer: Party | None = None,
 ) -> Invoice:
     """Draft the next invoice from the client descriptor."""
@@ -323,8 +335,8 @@ def draft_retainer_invoice(
     added: list[AddedWorkItem],
     *,
     invoice_id: str,
-    issue_date: date,
-    due_date: date,
+    issue_date: dt.date,
+    due_date: dt.date,
     issuer: Party | None = None,
     reimbursements: list[Reimbursement] | None = None,
 ) -> Invoice:
@@ -402,6 +414,10 @@ def draft_retainer_invoice(
         issue_date=issue_date,
         due_date=due_date,
         issuer=issuer,
-        bill_to=Party(name=company.name, email=recipients.to[0]),
+        bill_to=Party(
+            name=company.name,
+            email=recipients.to[0],
+            address_lines=company.address_lines,
+        ),
         line_items=lines,
     )

@@ -1,0 +1,8 @@
+#:schema ../../../invoice.schema.json
+# Sent invoice 1061 for Higginbotham September 2026 billing cycle.
+
+[invoice]
+id = "1061"
+date = 2026-09-30
+due_date = 2026-10-29
+period = "2026-09"
