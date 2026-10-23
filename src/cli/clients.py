@@ -229,3 +229,7 @@ def classify(company_id: str) -> None:
     path = directory.save(updated)
     console.print(f"Updated [info]{path}[/]")
     _print_record(updated)
+
+
+from src.cli.invoices import invoice as invoice_group
+client.add_command(invoice_group)

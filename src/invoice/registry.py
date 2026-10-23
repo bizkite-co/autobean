@@ -1,0 +1,285 @@
+"""Invoice registry and station index.
+
+Maintains invoices.usv (Unicode Unit Separator delimited) conforming to the
+stations pattern language, accompanied by Frictionless datapackage.json.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from src.invoice.client_store import default_clients_dir
+
+USV_DELIMITER = "\x1f"
+RECORD_DELIMITER = "\n"
+
+DATAPACKAGE_SPEC: dict[str, Any] = {
+    "name": "invoice-registry",
+    "resources": [
+        {
+            "name": "invoices",
+            "path": "invoices.usv",
+            "format": "csv",
+            "delimiter": "\u001f",
+            "schema": {
+                "fields": [
+                    {"name": "invoice_id", "type": "string"},
+                    {"name": "period", "type": "string"},
+                    {"name": "issue_date", "type": "date"},
+                    {"name": "due_date", "type": "date"},
+                    {"name": "amount", "type": "number"},
+                    {"name": "status", "type": "string"},
+                    {"name": "file_path", "type": "string"},
+                ]
+            },
+        }
+    ],
+}
+
+
+class InvoiceRegistryEntry(BaseModel):
+    """One invoice row in invoices.usv."""
+
+    invoice_id: str
+    period: str
+    issue_date: date
+    due_date: date
+    amount: Decimal = Field(default=Decimal("0.00"))
+    status: str = "pending"  # "pending", "sent", "paid"
+    file_path: str = ""
+
+    def to_usv_row(self) -> str:
+        fields = [
+            self.invoice_id.strip(),
+            self.period.strip(),
+            self.issue_date.isoformat(),
+            self.due_date.isoformat(),
+            format(self.amount, ".2f"),
+            self.status.strip(),
+            self.file_path.strip(),
+        ]
+        for f in fields:
+            if USV_DELIMITER in f or "\n" in f or "\r" in f:
+                raise ValueError(f"Value contains delimiter: {f!r}")
+        return USV_DELIMITER.join(fields)
+
+    @classmethod
+    def from_usv_row(cls, row: str) -> InvoiceRegistryEntry:
+        cleaned = row.strip("\r\n")
+        if not cleaned:
+            raise ValueError("Empty row")
+        parts = cleaned.split(USV_DELIMITER)
+        if len(parts) < 7:
+            raise ValueError(f"Invalid USV row, expected 7 fields: {row!r}")
+        return cls(
+            invoice_id=parts[0].strip(),
+            period=parts[1].strip(),
+            issue_date=date.fromisoformat(parts[2].strip()),
+            due_date=date.fromisoformat(parts[3].strip()),
+            amount=Decimal(parts[4].strip()),
+            status=parts[5].strip(),
+            file_path=parts[6].strip(),
+        )
+
+
+def ensure_datapackage(invoices_dir: Path, name: str | None = None) -> Path:
+    """Ensure datapackage.json exists in invoices_dir."""
+    invoices_dir.mkdir(parents=True, exist_ok=True)
+    dp_path = invoices_dir / "datapackage.json"
+    if not dp_path.is_file():
+        spec = dict(DATAPACKAGE_SPEC)
+        if name:
+            spec["name"] = name
+        dp_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    return dp_path
+
+
+def read_registry(usv_path: Path) -> list[InvoiceRegistryEntry]:
+    """Read all entries from an invoices.usv file."""
+    if not usv_path.is_file():
+        return []
+    entries: list[InvoiceRegistryEntry] = []
+    text = usv_path.read_text(encoding="utf-8")
+    for line in text.split("\n"):
+        line = line.strip("\r")
+        if not line:
+            continue
+        try:
+            entries.append(InvoiceRegistryEntry.from_usv_row(line))
+        except ValueError:
+            continue
+    return entries
+
+
+def write_registry(usv_path: Path, entries: list[InvoiceRegistryEntry]) -> None:
+    """Write entries to invoices.usv separated by USV_DELIMITER and LF."""
+    usv_path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [entry.to_usv_row() for entry in entries]
+    content = "\n".join(rows)
+    if content:
+        content += "\n"
+    usv_path.write_text(content, encoding="utf-8")
+
+
+def get_client_invoices_dir(company_id: str, clients_root: Path | None = None) -> Path:
+    root = clients_root or default_clients_dir()
+    return root / company_id.strip() / "invoices"
+
+
+def get_client_invoices(company_id: str, clients_root: Path | None = None) -> list[InvoiceRegistryEntry]:
+    """Return all invoice records in a client's invoices.usv."""
+    invoices_dir = get_client_invoices_dir(company_id, clients_root)
+    usv_path = invoices_dir / "invoices.usv"
+    return read_registry(usv_path)
+
+
+def record_invoice_in_registry(
+    company_id: str,
+    entry: InvoiceRegistryEntry,
+    clients_root: Path | None = None,
+) -> None:
+    """Insert or update an invoice entry in a client's invoices.usv index."""
+    invoices_dir = get_client_invoices_dir(company_id, clients_root)
+    ensure_datapackage(invoices_dir, name=f"{company_id}-invoices")
+    usv_path = invoices_dir / "invoices.usv"
+    entries = read_registry(usv_path)
+    
+    updated = False
+    new_entries: list[InvoiceRegistryEntry] = []
+    for existing in entries:
+        if existing.invoice_id == entry.invoice_id:
+            new_entries.append(entry)
+            updated = True
+        else:
+            new_entries.append(existing)
+    if not updated:
+        new_entries.append(entry)
+    
+    write_registry(usv_path, new_entries)
+
+
+def get_next_invoice_id(clients_root: Path | None = None) -> str:
+    """Find the highest existing invoice ID across all clients and return the next sequential ID."""
+    import tomllib
+
+    root = clients_root or default_clients_dir()
+    highest = 0
+
+    # 1. Check all invoices.usv files
+    for usv_file in root.glob("**/invoices.usv"):
+        for entry in read_registry(usv_file):
+            if entry.invoice_id.isdigit():
+                highest = max(highest, int(entry.invoice_id))
+
+    # 2. Check any pending or sent toml files
+    for toml_file in root.glob("**/*.toml"):
+        if toml_file.name == "config.toml":
+            continue
+        try:
+            content = toml_file.read_text(encoding="utf-8")
+            data = tomllib.loads(content)
+            inv = data.get("invoice", {})
+            if isinstance(inv, dict) and "id" in inv and str(inv["id"]).isdigit():
+                highest = max(highest, int(inv["id"]))
+        except Exception:
+            pass
+
+    if highest == 0:
+        return "1001"
+    return str(highest + 1)
+
+
+def create_new_invoice(
+    company_id: str,
+    *,
+    period: str | None = None,
+    invoice_id: str | None = None,
+    issue_date: date | None = None,
+    due_date: date | None = None,
+    clients_root: Path | None = None,
+) -> tuple[Path, InvoiceRegistryEntry]:
+    """Create a new pending invoice file and record it in the client's USV registry."""
+    from src.invoice.client_store import TomlClientDirectory
+
+    root = clients_root or default_clients_dir()
+    directory = TomlClientDirectory(root)
+    record = directory.load(company_id)
+
+    today = issue_date or date.today()
+    invoices_dir = get_client_invoices_dir(company_id, root)
+    pending_dir = invoices_dir / "pending"
+    pending_dir.mkdir(parents=True, exist_ok=True)
+    ensure_datapackage(invoices_dir, name=f"{company_id}-invoices")
+
+    # Determine period
+    chosen_period = period
+    if not chosen_period:
+        default_period = today.strftime("%Y-%m")
+        if (pending_dir / f"{default_period}.toml").is_file():
+            # If current month already exists in pending, advance to next month
+            year = today.year + (today.month // 12)
+            month = 1 if today.month == 12 else today.month + 1
+            chosen_period = f"{year:04d}-{month:02d}"
+        else:
+            chosen_period = default_period
+
+    pending_file = pending_dir / f"{chosen_period}.toml"
+    if pending_file.is_file():
+        raise FileExistsError(f"Pending invoice file already exists: {pending_file}")
+
+    # Determine invoice ID
+    chosen_id = invoice_id or get_next_invoice_id(root)
+
+    # Determine due date
+    net_days = getattr(record.agreement, "net_days", 30) or 30
+    chosen_due_date = due_date or (today + timedelta(days=net_days))
+
+    # Base retainer amount
+    amount = record.agreement.fee
+
+    # Render pending TOML content
+    toml_lines = [
+        "#:schema ../../invoice.schema.json",
+        f"# Pending invoice for {record.company.name} ({chosen_period}).",
+        "# Run `ab client classify <company>` when added work is added.",
+        "",
+        "[invoice]",
+        f'id = "{chosen_id}"',
+        f"date = {today.isoformat()}",
+        f"due_date = {chosen_due_date.isoformat()}",
+        f'period = "{chosen_period}"',
+        "",
+        "# Work outside regular retainer scope (unclassified until `ab client classify`)",
+        "# [[added]]",
+        '# id = "example-task"',
+        '# title = "Example task description."',
+        "",
+        "# Pass-through charges (or queue via `ab client reimburse`)",
+        "# [[reimbursement]]",
+        '# id = "item-id"',
+        '# title = "Item title"',
+        '# amount = "100.00"',
+        '# tax = "9.50"',
+        '# shipping = "0.00"',
+        "",
+    ]
+    pending_file.write_text("\n".join(toml_lines), encoding="utf-8")
+
+    entry = InvoiceRegistryEntry(
+        invoice_id=chosen_id,
+        period=chosen_period,
+        issue_date=today,
+        due_date=chosen_due_date,
+        amount=amount,
+        status="pending",
+        file_path=f"pending/{chosen_period}.toml",
+    )
+    record_invoice_in_registry(company_id, entry, root)
+
+    return pending_file, entry

@@ -33,6 +33,11 @@
           "type": "string",
           "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$"
         },
+        "address_lines": {
+          "description": "Billing street and city lines printed on the invoice.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "contacts": {
           "description": "People and mailboxes. One contact should use invoice route to.",
           "type": "array",
@@ -113,6 +118,14 @@
         "additional_hourly_rate": {
           "description": "Rate for added work classified as additional.",
           "allOf": [{ "$ref": "#/$defs/money" }]
+        },
+        "payment_terms": {
+          "description": "Payment terms such as Net 30, Due upon receipt.",
+          "type": "string"
+        },
+        "net_days": {
+          "description": "Days until payment is due.",
+          "type": "integer"
         },
         "included_services": {
           "description": "What the fee buys. Regular work must name one of these ids.",

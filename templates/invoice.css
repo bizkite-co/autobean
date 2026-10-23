@@ -1,6 +1,6 @@
 @page {
   size: letter;
-  margin: 0.45in 0.55in;
+  margin: 0.35in 0.5in;
 }
 
 * {
@@ -9,9 +9,9 @@
 
 body {
   font-family: Helvetica, Arial, sans-serif;
-  font-size: 10pt;
+  font-size: 9.5pt;
   color: #222;
-  line-height: 1.35;
+  line-height: 1.28;
 }
 
 h1 {
@@ -62,8 +62,8 @@ p {
 
 .band {
   background: #e7eef5;
-  padding: 11px 14px 13px;
-  margin: 14px 0 18px;
+  padding: 9px 12px 10px;
+  margin: 10px 0 12px;
   break-inside: avoid;
   page-break-inside: avoid;
 }
@@ -81,14 +81,14 @@ table {
 th {
   text-align: left;
   font-weight: 600;
-  font-size: 9pt;
+  font-size: 8.5pt;
   border-bottom: 1px solid #ccc;
-  padding: 4px 6px 6px 0;
+  padding: 3px 6px 4px 0;
 }
 
 td {
   vertical-align: top;
-  padding: 7px 6px 7px 0;
+  padding: 4px 6px 4px 0;
   border-bottom: 1px solid #ddd;
 }
 
@@ -137,20 +137,20 @@ tr {
 .desc p,
 .desc h1,
 .desc ul {
-  margin: 0 0 0.25em;
+  margin: 0 0 0.15em;
   color: #222;
   letter-spacing: 0;
-  font-size: 9.5pt;
+  font-size: 9pt;
   font-weight: 400;
 }
 
 .desc ul {
   padding-left: 1.1em;
-  margin: 0.15em 0 0.25em;
+  margin: 0.1em 0 0.15em;
 }
 
 .desc li {
-  margin-bottom: 0.1em;
+  margin-bottom: 0.05em;
 }
 
 .bottom-bar {

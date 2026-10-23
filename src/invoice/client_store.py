@@ -29,6 +29,7 @@ from src.invoice.clients import (
     ClientRecord,
     IncludedService,
     InvoiceRoute,
+    PendingInvoiceMetadata,
     RegularWorkItem,
     Reimbursement,
     WorkDisposition,
@@ -103,20 +104,28 @@ class TomlClientDirectory:
             if record.company.id != slug:
                 raise ValueError(f"{config_path}: company id is {record.company.id}, directory is {slug}")
 
-            pending_dir = self.root / slug / "pending"
+            pending_dir = self.root / slug / "invoices" / "pending"
+            if not pending_dir.is_dir():
+                pending_dir = self.root / slug / "pending"
             added = list(record.added)
             reimbursements = list(record.reimbursements)
+            invoice_meta: PendingInvoiceMetadata | None = None
             if pending_dir.is_dir():
                 for p_file in sorted(pending_dir.glob("*.toml")):
                     p_raw = tomllib.loads(p_file.read_text(encoding="utf-8"))
                     _reject_money_floats(p_raw, str(p_file))
+                    if "invoice" in p_raw and isinstance(p_raw["invoice"], dict):
+                        inv_data = dict(p_raw["invoice"])
+                        if "id" in inv_data:
+                            inv_data["id"] = str(inv_data["id"])
+                        invoice_meta = PendingInvoiceMetadata.model_validate(inv_data)
                     if "added" in p_raw and isinstance(p_raw["added"], list):
                         for a in p_raw["added"]:
                             added.append(AddedWorkItem.model_validate(a))
                     if "reimbursement" in p_raw and isinstance(p_raw["reimbursement"], list):
                         for r in p_raw["reimbursement"]:
                             reimbursements.append(Reimbursement.model_validate(r))
-            return record.model_copy(update={"added": added, "reimbursements": reimbursements})
+            return record.model_copy(update={"added": added, "reimbursements": reimbursements, "invoice": invoice_meta})
 
         if not single_path.is_file():
             raise FileNotFoundError(single_path)
@@ -148,10 +157,13 @@ class TomlClientDirectory:
         return path
 
     def move_pending_to_sent(self, company_id: str, year: int | str, filename: str) -> list[Path]:
-        """Move pending/*.toml to clients/{company_id}/{year}/sent/{filename} once billed/sent."""
+        """Move pending/*.toml to invoices/sent/{year}/{filename} once billed/sent."""
         slug = company_id.strip()
-        pending_dir = self.root / slug / "pending"
-        sent_dir = self.root / slug / str(year) / "sent"
+        pending_dir = self.root / slug / "invoices" / "pending"
+        sent_dir = self.root / slug / "invoices" / "sent" / str(year)
+        if not pending_dir.is_dir():
+            pending_dir = self.root / slug / "pending"
+            sent_dir = self.root / slug / str(year) / "sent"
         sent_dir.mkdir(parents=True, exist_ok=True)
         moved = []
         if pending_dir.is_dir():
@@ -292,6 +304,8 @@ def _company_lines(company: ClientCompany) -> list[str]:
     lines = ["[company]", _field("id", company.id), _field("name", company.name)]
     if company.cocli_domain:
         lines.append(_field("cocli_domain", company.cocli_domain))
+    if company.address_lines:
+        lines.append(f"address_lines = {json.dumps(company.address_lines)}")
     for contact in company.contacts:
         lines.extend(["", "[[company.contacts]]", *_contact_lines(contact)])
     return lines
@@ -317,6 +331,10 @@ def _agreement_lines(agreement: Agreement) -> list[str]:
         _field("included_hours", format(agreement.included_hours, "f")),
         _field("additional_hourly_rate", format(agreement.additional_hourly_rate, "f")),
     ]
+    if agreement.payment_terms:
+        lines.append(_field("payment_terms", agreement.payment_terms))
+    if agreement.net_days:
+        lines.append(f"net_days = {agreement.net_days}")
     for service in agreement.included_services:
         lines.extend(["", "[[agreement.included_services]]", _field("id", service.id), _field("title", service.title)])
     for item in agreement.regular_work:
