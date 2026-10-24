@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import rich_click as click
 from rich.table import Table
 
 from src.cli.console import console
-from src.invoice.registry import (
-    create_new_invoice,
-    get_client_invoices,
-)
+from src.invoice.service import DefaultInvoiceManager
 
 
 @click.group()
@@ -35,9 +33,10 @@ def invoice_new(
     """Create a new pending invoice with an auto-incremented invoice number."""
     parsed_date = date.fromisoformat(issue_date) if issue_date else None
     parsed_due_date = date.fromisoformat(due_date) if due_date else None
+    service = DefaultInvoiceManager()
 
     try:
-        path, entry = create_new_invoice(
+        path, entry = service.create_invoice(
             company_id=company_id,
             period=period,
             invoice_id=invoice_id,
@@ -58,15 +57,18 @@ def invoice_new(
 
 
 @invoice.command("list")
-@click.argument("company_id")
-def invoice_list(company_id: str) -> None:
-    """List registered invoices for a client."""
-    entries = get_client_invoices(company_id)
+@click.argument("company_id", required=False)
+def invoice_list(company_id: str | None) -> None:
+    """List registered invoices for a client (or all clients)."""
+    service = DefaultInvoiceManager()
+    entries = service.list_invoices(company_id)
     if not entries:
-        console.print(f"No invoices registered for [info]{company_id}[/].")
+        target = f"for [info]{company_id}[/]" if company_id else "across all clients"
+        console.print(f"No invoices registered {target}.")
         return
 
-    table = Table(title=f"Invoices for {company_id}", box=None, pad_edge=False)
+    title = f"Invoices for {company_id}" if company_id else "All Invoices"
+    table = Table(title=title, box=None, pad_edge=False)
     table.add_column("Invoice #", style="bold")
     table.add_column("Period")
     table.add_column("Issue Date")
@@ -88,3 +90,37 @@ def invoice_list(company_id: str) -> None:
         )
 
     console.print(table)
+
+
+@invoice.command("mark-sent")
+@click.argument("company_id")
+@click.argument("invoice_id")
+@click.option("--pdf-file", default=None, help="Path to rendered PDF file to archive in sent/.")
+def invoice_mark_sent(company_id: str, invoice_id: str, pdf_file: str | None) -> None:
+    """Move an invoice from pending/ to sent/ and archive its descriptor and PDF."""
+    service = DefaultInvoiceManager()
+    pdf_bytes = Path(pdf_file).read_bytes() if pdf_file else None
+    try:
+        path = service.mark_sent(company_id, invoice_id, pdf_bytes=pdf_bytes)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(str(exc), style="error")
+        raise SystemExit(1) from exc
+
+    console.print(f"Marked invoice [bold]#{invoice_id}[/] as [cyan]sent[/] for [info]{company_id}[/]")
+    console.print(f"  Moved to: [dim]{path}[/]")
+
+
+@invoice.command("mark-paid")
+@click.argument("company_id")
+@click.argument("invoice_id")
+def invoice_mark_paid(company_id: str, invoice_id: str) -> None:
+    """Move an invoice from sent/ to paid/ and update its status in the registry."""
+    service = DefaultInvoiceManager()
+    try:
+        path = service.mark_paid(company_id, invoice_id)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(str(exc), style="error")
+        raise SystemExit(1) from exc
+
+    console.print(f"Marked invoice [bold]#{invoice_id}[/] as [green]paid[/] for [info]{company_id}[/]")
+    console.print(f"  Moved to: [dim]{path}[/]")
