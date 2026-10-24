@@ -1,5 +1,5 @@
 #:schema ../../../invoice.schema.json
-# Sent invoice 1061 for Higginbotham September 2026 billing cycle.
+# Paid invoice 1061 for Higginbotham September 2026 billing cycle.
 
 [invoice]
 id = "1061"

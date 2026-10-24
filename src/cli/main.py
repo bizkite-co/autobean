@@ -262,7 +262,15 @@ def check() -> None:
 @click.option("--pdf", is_flag=True, help="Render PDF only without sending email.")
 @click.option("--output", "output_file", default=None, help="Save the PDF to this path.")
 @click.option("--stripe", is_flag=True, help="Create and attach a hosted Stripe Checkout link.")
-def send_test(client_id: str | None, to_email: str | None, pdf: bool, output_file: str | None, stripe: bool) -> None:
+@click.option("--mark-sent", is_flag=True, help="Archive invoice descriptor and PDF into invoices/sent/.")
+def send_test(
+    client_id: str | None,
+    to_email: str | None,
+    pdf: bool,
+    output_file: str | None,
+    stripe: bool,
+    mark_sent: bool = False,
+) -> None:
     """Email a sample invoice (or specific client invoice) to the configured test recipient."""
     from pathlib import Path
 
@@ -292,6 +300,14 @@ def send_test(client_id: str | None, to_email: str | None, pdf: bool, output_fil
 
     message_id = send_invoice_email(invoice, to_email=target_email, from_email=INVOICE_FROM_EMAIL)
     console.print(f"Sent {invoice.client_name} test invoice to [info]{target_email}[/] [dim]{message_id}[/]")
+
+    if mark_sent and client_id:
+        from src.invoice.service import DefaultInvoiceManager
+
+        service = DefaultInvoiceManager()
+        sent_pdf_bytes = generate_invoice_pdf(invoice)
+        sent_path = service.mark_sent(client_id, invoice.invoice_id, pdf_bytes=sent_pdf_bytes)
+        console.print(f"Archived sent invoice descriptor & PDF to [info]{sent_path.parent}[/]")
 
 
 @cli.command("mail-audit")

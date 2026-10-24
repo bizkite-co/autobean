@@ -6,6 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from src.cli.invoices import invoice
+from src.cli.tui import AutobeanApp
 from src.invoice.client_store import TomlClientDirectory
 from src.invoice.registry import (
     USV_DELIMITER,
@@ -18,6 +19,7 @@ from src.invoice.registry import (
     record_invoice_in_registry,
     write_registry,
 )
+from src.invoice.service import DefaultInvoiceManager, InvoiceManager
 
 
 def test_usv_row_serialization() -> None:
@@ -56,8 +58,8 @@ def test_registry_file_round_trip(tmp_path: Path) -> None:
             issue_date=date(2026, 9, 30),
             due_date=date(2026, 10, 29),
             amount=Decimal("2000.00"),
-            status="sent",
-            file_path="sent/2026/1061.toml",
+            status="paid",
+            file_path="paid/2026/1061.toml",
         ),
         InvoiceRegistryEntry(
             invoice_id="1062",
@@ -73,7 +75,9 @@ def test_registry_file_round_trip(tmp_path: Path) -> None:
     loaded = read_registry(usv_path)
     assert len(loaded) == 2
     assert loaded[0].invoice_id == "1061"
+    assert loaded[0].status == "paid"
     assert loaded[1].invoice_id == "1062"
+    assert loaded[1].status == "pending"
 
 
 def test_ensure_datapackage(tmp_path: Path) -> None:
@@ -91,6 +95,9 @@ def test_higginbotham_invoices_registry() -> None:
     ids = [e.invoice_id for e in entries]
     assert "1061" in ids
     assert "1062" in ids
+    e1061 = next(e for e in entries if e.invoice_id == "1061")
+    assert e1061.status == "paid"
+    assert "paid/2026/1061.toml" in e1061.file_path
 
 
 def test_get_next_invoice_id() -> None:
@@ -99,7 +106,6 @@ def test_get_next_invoice_id() -> None:
 
 
 def test_create_new_invoice_command(tmp_path: Path) -> None:
-    # Setup mock client directory
     client_dir = tmp_path / "acme"
     client_dir.mkdir(parents=True)
     (client_dir / "config.toml").write_text(
@@ -119,19 +125,77 @@ def test_create_new_invoice_command(tmp_path: Path) -> None:
     assert entry.period == "2026-11"
     assert entry.status == "pending"
 
-    # Verify registry
     loaded_entries = get_client_invoices("acme", clients_root=tmp_path)
     assert len(loaded_entries) == 1
     assert loaded_entries[0].period == "2026-11"
 
-    # Test error on duplicate creation
     with pytest.raises(FileExistsError):
         create_new_invoice("acme", period="2026-11", clients_root=tmp_path)
 
 
-def test_cli_invoice_list() -> None:
+def test_invoice_manager_transitions_and_pdf_archiving(tmp_path: Path) -> None:
+    client_dir = tmp_path / "acme"
+    client_dir.mkdir(parents=True)
+    (client_dir / "config.toml").write_text(
+        TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8").replace("higginbotham", "acme"),
+        encoding="utf-8",
+    )
+
+    manager = DefaultInvoiceManager(clients_root=tmp_path)
+    assert isinstance(manager, InvoiceManager)
+
+    # 1. Create pending invoice
+    p_path, entry = manager.create_invoice(
+        "acme",
+        period="2026-11",
+        invoice_id="2001",
+        issue_date=date(2026, 11, 1),
+        due_date=date(2026, 12, 1),
+    )
+    assert p_path.is_file()
+    assert entry.status == "pending"
+
+    # 2. Mark sent with PDF bytes
+    mock_pdf = b"%PDF-1.4 mock invoice binary"
+    sent_toml = manager.mark_sent("acme", "2001", pdf_bytes=mock_pdf)
+    assert sent_toml.is_file()
+    assert "sent/2026/2001.toml" in str(sent_toml)
+    assert not p_path.exists()
+    sent_pdf = sent_toml.with_suffix(".pdf")
+    assert sent_pdf.is_file()
+    assert sent_pdf.read_bytes() == mock_pdf
+
+    entries = manager.list_invoices("acme")
+    assert entries[0].status == "sent"
+    assert "sent/2026/2001.toml" in entries[0].file_path
+
+    # 3. Mark paid (moving both TOML and PDF)
+    paid_toml = manager.mark_paid("acme", "2001")
+    assert paid_toml.is_file()
+    assert "paid/2026/2001.toml" in str(paid_toml)
+    assert not sent_toml.exists()
+    assert not sent_pdf.exists()
+
+    paid_pdf = paid_toml.with_suffix(".pdf")
+    assert paid_pdf.is_file()
+    assert paid_pdf.read_bytes() == mock_pdf
+
+    entries_after = manager.list_invoices("acme")
+    assert entries_after[0].status == "paid"
+    assert "paid/2026/2001.toml" in entries_after[0].file_path
+
+
+def test_cli_invoice_commands() -> None:
     runner = CliRunner()
-    result = runner.invoke(invoice, ["list", "higginbotham"])
+    result = runner.invoke(invoice, ["list"])
     assert result.exit_code == 0
     assert "1061" in result.output
     assert "1062" in result.output
+    assert "paid" in result.output
+    assert "pending" in result.output
+
+
+def test_tui_app_instantiation() -> None:
+    app = AutobeanApp()
+    assert app.TITLE == "autobean"
+    assert isinstance(app.invoice_manager, InvoiceManager)

@@ -164,6 +164,48 @@ def record_invoice_in_registry(
     write_registry(usv_path, new_entries)
 
 
+def update_invoice_entry(
+    company_id: str,
+    invoice_id: str,
+    *,
+    status: str | None = None,
+    file_path: str | None = None,
+    amount: Decimal | None = None,
+    issue_date: date | None = None,
+    due_date: date | None = None,
+    clients_root: Path | None = None,
+) -> InvoiceRegistryEntry:
+    """Update specific fields of an invoice in the client's invoices.usv registry."""
+    invoices_dir = get_client_invoices_dir(company_id, clients_root)
+    usv_path = invoices_dir / "invoices.usv"
+    entries = read_registry(usv_path)
+    found_entry: InvoiceRegistryEntry | None = None
+    new_entries: list[InvoiceRegistryEntry] = []
+
+    for entry in entries:
+        if entry.invoice_id == invoice_id:
+            updates: dict[str, Any] = {}
+            if status is not None:
+                updates["status"] = status
+            if file_path is not None:
+                updates["file_path"] = file_path
+            if amount is not None:
+                updates["amount"] = amount
+            if issue_date is not None:
+                updates["issue_date"] = issue_date
+            if due_date is not None:
+                updates["due_date"] = due_date
+            entry = entry.model_copy(update=updates)
+            found_entry = entry
+        new_entries.append(entry)
+
+    if found_entry is None:
+        raise KeyError(f"Invoice {invoice_id} not found in registry for {company_id}")
+
+    write_registry(usv_path, new_entries)
+    return found_entry
+
+
 def get_next_invoice_id(clients_root: Path | None = None) -> str:
     """Find the highest existing invoice ID across all clients and return the next sequential ID."""
     import tomllib
