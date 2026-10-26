@@ -77,11 +77,23 @@ def _client_secret() -> str:
 def _payload(raw_message: str, to_email: str) -> dict[str, object]:
     message = message_from_string(raw_message)
     body_content, content_type, attachments = _parts(message)
+
+    to_header = message.get("To") or to_email
+    to_addrs = [a.strip() for a in to_header.split(",") if a.strip()]
+    cc_header = message.get("Cc") or ""
+    cc_addrs = [a.strip() for a in cc_header.split(",") if a.strip()]
+    bcc_header = message.get("Bcc") or ""
+    bcc_addrs = [a.strip() for a in bcc_header.split(",") if a.strip()]
+
     graph_message: dict[str, object] = {
         "subject": str(message["Subject"] or "Invoice"),
         "body": {"contentType": content_type, "content": body_content},
-        "toRecipients": [{"emailAddress": {"address": to_email}}],
+        "toRecipients": [{"emailAddress": {"address": a}} for a in to_addrs],
     }
+    if cc_addrs:
+        graph_message["ccRecipients"] = [{"emailAddress": {"address": a}} for a in cc_addrs]
+    if bcc_addrs:
+        graph_message["bccRecipients"] = [{"emailAddress": {"address": a}} for a in bcc_addrs]
     if attachments:
         graph_message["attachments"] = attachments
     return {"message": graph_message, "saveToSentItems": True}

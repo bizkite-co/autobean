@@ -44,11 +44,19 @@ def send_message(from_email: str, to_email: str, raw_message: str) -> str:
     return mail_transport().send(from_email, to_email, raw_message)
 
 
+def _all_recipients(to_email: str, raw_message: str) -> list[str]:
+    msg = message_from_string(raw_message)
+    to_addrs = [a.strip() for a in (msg.get("To") or to_email).split(",") if a.strip()]
+    cc_addrs = [a.strip() for a in (msg.get("Cc") or "").split(",") if a.strip()]
+    bcc_addrs = [a.strip() for a in (msg.get("Bcc") or "").split(",") if a.strip()]
+    return list(dict.fromkeys(to_addrs + cc_addrs + bcc_addrs))
+
+
 class SesTransport:
     def send(self, from_email: str, to_email: str, raw_message: str) -> str:
         sent = boto3.client("ses").send_raw_email(
             Source=from_email,
-            Destinations=[to_email],
+            Destinations=_all_recipients(to_email, raw_message),
             RawMessage={"Data": raw_message},
         )
         return str(sent["MessageId"])
@@ -67,7 +75,8 @@ class SmtpTransport:
     def send(self, from_email: str, to_email: str, raw_message: str) -> str:
         username = os.environ.get("INVOICE_SMTP_USERNAME", from_email)
         password = _smtp_password()
-        refused = _smtp_send(self.host, self.port, username, password, from_email, to_email, raw_message)
+        recipients = _all_recipients(to_email, raw_message)
+        refused = _smtp_send(self.host, self.port, username, password, from_email, recipients, raw_message)
         if refused:
             raise RuntimeError(f"SMTP refused recipients: {sorted(refused)}")
         message_id = message_from_string(raw_message)["Message-ID"]
@@ -97,16 +106,17 @@ def _smtp_send(
     username: str,
     password: str,
     from_email: str,
-    to_email: str,
+    to_emails: str | list[str],
     raw_message: str,
 ) -> dict[str, tuple[int, bytes]]:
+    recipients = [to_emails] if isinstance(to_emails, str) else to_emails
     if port == 465:
         with smtplib.SMTP_SSL(host, port, timeout=30) as smtp:
             smtp.login(username, password)
-            return smtp.sendmail(from_email, [to_email], raw_message)
+            return smtp.sendmail(from_email, recipients, raw_message)
     with smtplib.SMTP(host, port, timeout=30) as smtp:
         smtp.ehlo()
         smtp.starttls()
         smtp.ehlo()
         smtp.login(username, password)
-        return smtp.sendmail(from_email, [to_email], raw_message)
+        return smtp.sendmail(from_email, recipients, raw_message)

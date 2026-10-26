@@ -8,10 +8,30 @@ from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_PHONE, INVOICE_TEST
 from src.invoice.transport import send_message
 
 
-def send_invoice_email(invoice: Invoice, *, to_email: str, from_email: str, template_dir: str = "templates") -> str:
+def send_invoice_email(
+    invoice: Invoice,
+    *,
+    to_email: str,
+    from_email: str,
+    template_dir: str = "templates",
+    cc_emails: list[str] | None = None,
+    bcc_emails: list[str] | None = None,
+) -> str:
     """Render the invoice and send it with the configured transport. Returns the message id."""
     pdf = generate_invoice_pdf(invoice, template_dir)
-    return send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf, template_dir=template_dir))
+    return send_message(
+        from_email,
+        to_email,
+        _raw_message(
+            invoice,
+            from_email,
+            to_email,
+            pdf,
+            template_dir=template_dir,
+            cc_emails=cc_emails,
+            bcc_emails=bcc_emails,
+        ),
+    )
 
 
 def test_invoice() -> Invoice:
@@ -108,3 +128,58 @@ def send_client_test_invoice(
     invoice = client_test_invoice(client_id, to_email=to_email, invoice_id=invoice_id)
     msg_id = send_invoice_email(invoice, to_email=to_email, from_email=from_email)
     return invoice, msg_id
+
+
+def client_live_invoice(
+    client_id: str,
+    *,
+    invoice_id: str | None = None,
+) -> tuple[Invoice, list[str], list[str], list[str]]:
+    """Build a live production invoice for a registered client.
+
+    Returns (invoice, to_emails, cc_emails, bcc_emails).
+    """
+    from datetime import timedelta
+    from src.invoice.client_store import TomlClientDirectory
+    from src.invoice.clients import draft_retainer_invoice, mail_recipients
+
+    record = TomlClientDirectory().load(client_id)
+    recipients = mail_recipients(record.company)
+    to_emails = recipients.to
+    cc_emails = recipients.cc
+    # Automatically BCC the sender (Mark) so an exact copy arrives in the sender's inbox
+    bcc_emails = list(dict.fromkeys([INVOICE_FROM_EMAIL, *recipients.bcc]))
+
+    meta = record.invoice
+    today = date.today()
+
+    inv_id = (meta and meta.id) or invoice_id or "1062"
+    issue_d = (meta and meta.date) or today
+    due_d = (meta and meta.due_date) or (issue_d + timedelta(days=record.agreement.net_days))
+    terms = (meta.payment_terms if meta else None) or record.agreement.payment_terms
+    svc_period = (meta.service_period if meta else "") or ""
+    svc_start = meta.service_start if meta else None
+    svc_end = meta.service_end if meta else None
+
+    invoice = draft_retainer_invoice(
+        record.company,
+        record.agreement,
+        record.added,
+        reimbursements=record.reimbursements,
+        invoice_id=inv_id,
+        issue_date=issue_d,
+        due_date=due_d,
+        issuer=Party(
+            name="BizKite LLC",
+            address_lines=["2108 N ST #7694", "Sacramento, CA 95816"],
+            email=INVOICE_FROM_EMAIL,
+            phone=INVOICE_PHONE,
+            website="https://bizkite.net",
+        ),
+        payment_terms=terms,
+        service_period=svc_period,
+        service_start=svc_start,
+        service_end=svc_end,
+        payment_methods=record.agreement.payment_methods,
+    )
+    return invoice, to_emails, cc_emails, bcc_emails

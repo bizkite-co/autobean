@@ -120,11 +120,17 @@ def _raw_message(
     pdf: bytes,
     *,
     template_dir: str = "templates",
+    cc_emails: list[str] | None = None,
+    bcc_emails: list[str] | None = None,
 ) -> str:
     message = MIMEMultipart("mixed")
     message["Subject"] = f"Invoice {invoice.invoice_id}"
     message["From"] = from_email
     message["To"] = to_email
+    if cc_emails:
+        message["Cc"] = ", ".join(cc_emails)
+    if bcc_emails:
+        message["Bcc"] = ", ".join(bcc_emails)
     message["Message-ID"] = f"<{uuid4()}@bizkite.net>"
 
     # Render alternative parts: plain text and responsive HTML

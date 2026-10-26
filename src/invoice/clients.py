@@ -21,6 +21,7 @@ class InvoiceRoute(StrEnum):
 
     to = "to"
     cc = "cc"
+    bcc = "bcc"
     none = "none"
 
 
@@ -253,6 +254,7 @@ def _unique_ids(kind: str, ids: list[str]) -> None:
 class MailRecipients(BaseModel):
     to: list[str]
     cc: list[str] = Field(default_factory=list)
+    bcc: list[str] = Field(default_factory=list)
 
 
 @runtime_checkable
@@ -274,12 +276,13 @@ class AgreementDirectory(Protocol):
 
 
 def mail_recipients(company: ClientCompany) -> MailRecipients:
-    """Billing contacts are To. Copy contacts are Cc."""
+    """Billing contacts are To. Copy contacts are Cc. Blind copy contacts are Bcc."""
     to = [contact.email for contact in company.contacts if contact.invoice_route == InvoiceRoute.to]
     cc = [contact.email for contact in company.contacts if contact.invoice_route == InvoiceRoute.cc]
+    bcc = [contact.email for contact in company.contacts if contact.invoice_route == InvoiceRoute.bcc]
     if not to:
         raise ValueError(f"{company.name} has no billing contact")
-    return MailRecipients(to=to, cc=cc)
+    return MailRecipients(to=to, cc=cc, bcc=bcc)
 
 
 def add_reimbursement(record: ClientRecord, item: Reimbursement) -> ClientRecord:

@@ -237,6 +237,52 @@ def invoice_journal(company_id: str, invoice_id: str, paid: bool, amount: str | 
     console.print(output, markup=False)
 
 
+@invoice.command("send")
+@click.argument("company_id")
+@click.option("--dry-run", is_flag=True, help="Preview without sending email or archiving.")
+@click.option("--invoice-id", default=None, help="Explicit invoice ID to send. Defaults to pending invoice.")
+def invoice_send(company_id: str, dry_run: bool, invoice_id: str | None) -> None:
+    """Send a pending invoice to the client's configured recipients (with CC and automatic BCC)."""
+    from src.invoice.generator import generate_invoice_pdf
+    from src.invoice.mail import client_live_invoice, send_invoice_email
+    from src.invoice.settings import INVOICE_FROM_EMAIL
+
+    invoice_obj, to_emails, cc_emails, bcc_emails = client_live_invoice(company_id, invoice_id=invoice_id)
+    target_to = to_emails[0] if to_emails else invoice_obj.client_email
+
+    console.print(f"\n[bold]Dispatching Invoice #{invoice_obj.invoice_id} for {invoice_obj.client_name}[/bold]")
+    console.print(f"  Issue Date:  {invoice_obj.issue_date} | Due Date: {invoice_obj.due_date}")
+    if invoice_obj.service_period:
+        console.print(f"  Coverage:    {invoice_obj.service_period}")
+    console.print(f"  Terms:       {invoice_obj.payment_terms}")
+    console.print(f"  Total Due:   [bold green]${invoice_obj.subtotal:,.2f}[/bold green]")
+    console.print(f"  To:          [info]{target_to}[/info]")
+    if cc_emails:
+        console.print(f"  Cc:          [info]{', '.join(cc_emails)}[/info]")
+    if bcc_emails:
+        console.print(f"  Bcc:         [info]{', '.join(bcc_emails)}[/info]")
+    if invoice_obj.payment_methods:
+        console.print(f"  Payment:     {', '.join(invoice_obj.payment_methods)}")
+
+    if dry_run:
+        console.print("\n[yellow]DRY RUN complete — no email sent and no files archived.[/yellow]\n")
+        return
+
+    pdf_bytes = generate_invoice_pdf(invoice_obj)
+    message_id = send_invoice_email(
+        invoice_obj,
+        to_email=target_to,
+        from_email=INVOICE_FROM_EMAIL,
+        cc_emails=cc_emails,
+        bcc_emails=bcc_emails,
+    )
+    console.print(f"\n[success]Invoice #{invoice_obj.invoice_id} sent successfully![/success] [dim]Message-ID: {message_id}[/dim]")
+
+    service = DefaultInvoiceManager()
+    sent_path = service.mark_sent(company_id, invoice_obj.invoice_id, pdf_bytes=pdf_bytes, invoice_obj=invoice_obj)
+    console.print(f"  Archived to: [dim]{sent_path}[/dim]\n")
+
+
 @invoice.command("mark-sent")
 @click.argument("company_id")
 @click.argument("invoice_id")
