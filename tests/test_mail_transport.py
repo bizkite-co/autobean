@@ -129,6 +129,49 @@ def test_office365_sends_html_body_when_present(monkeypatch: pytest.MonkeyPatch)
     assert "<h1>Hello HTML</h1>" in body["message"]["body"]["content"]
 
 
+def test_office365_sends_inline_attachments_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("INVOICE_MAIL_TRANSPORT", raising=False)
+    monkeypatch.setenv("INVOICE_GRAPH_CLIENT_SECRET", "graph-secret")
+    requests: list[urllib.request.Request] = []
+
+    def urlopen(request: urllib.request.Request, timeout: int = 30) -> _Resp:
+        del timeout
+        requests.append(request)
+        if request.full_url.endswith("/token"):
+            return _Resp(b'{"access_token":"token-1"}')
+        return _Resp(b"")
+
+    monkeypatch.setattr("src.invoice.graph_mail.urllib.request.urlopen", urlopen)
+
+    raw_multipart = (
+        "Message-ID: <abc@bizkite.net>\n"
+        "Subject: Invoice TEST\n"
+        "MIME-Version: 1.0\n"
+        "Content-Type: multipart/related; boundary=\"bnd_rel\"\n\n"
+        "--bnd_rel\n"
+        "Content-Type: text/html; charset=\"utf-8\"\n\n"
+        "<img src=\"cid:bizkite-logo\">\n"
+        "--bnd_rel\n"
+        "Content-Type: image/png; name=\"sky-kite.png\"\n"
+        "Content-Disposition: inline; filename=\"sky-kite.png\"\n"
+        "Content-ID: <bizkite-logo>\n"
+        "Content-Transfer-Encoding: base64\n\n"
+        "aGVsbG8=\n"
+        "--bnd_rel--\n"
+    )
+    send_message("mark@bizkite.net", "test@bizkite.net", raw_multipart)
+
+    sent = requests[1].data
+    assert isinstance(sent, bytes)
+    body = json.loads(sent.decode())
+    attachments = body["message"]["attachments"]
+    assert len(attachments) == 1
+    assert attachments[0]["name"] == "sky-kite.png"
+    assert attachments[0]["contentType"] == "image/png"
+    assert attachments[0]["contentId"] == "bizkite-logo"
+    assert attachments[0]["isInline"] is True
+
+
 def test_google_uses_gmail_submission(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeSMTP.instances.clear()
     monkeypatch.setenv("INVOICE_MAIL_TRANSPORT", "google")
