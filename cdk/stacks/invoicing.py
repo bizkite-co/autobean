@@ -61,11 +61,11 @@ class InvoicingStack(Stack):
             )
         )
 
-        # Scheduled EventBridge rule: runs daily at 15:00 UTC (8:00 AM PT)
+        # Scheduled EventBridge rule: runs daily at 13:00 UTC (9:00 AM ET / 8:00 AM CT)
         self.schedule = events.Rule(
             self,
             "DailyInvoiceSchedule",
-            schedule=events.Schedule.cron(minute="0", hour="15"),
+            schedule=events.Schedule.cron(minute="0", hour="13"),
             targets=[targets.LambdaFunction(self.invoice_func, dead_letter_queue=self.invoice_dlq)],
         )
 

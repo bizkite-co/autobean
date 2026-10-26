@@ -159,7 +159,7 @@ def test_invoicing_infrastructure_assertions() -> None:
     template.has_resource_properties(
         "AWS::Events::Rule",
         {
-            "ScheduleExpression": "cron(0 15 * * ? *)",
+            "ScheduleExpression": "cron(0 13 * * ? *)",
             "State": "ENABLED",
             "Targets": Match.array_with(
                 [
