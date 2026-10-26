@@ -2,6 +2,7 @@ from typing import Any
 
 import aws_cdk as cdk
 from aws_cdk import Duration, Stack
+from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_events as events
 from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
@@ -27,12 +28,20 @@ class InvoicingStack(Stack):
             "InvoiceStorage",
         )
 
-        invoice_func = lambda_.DockerImageFunction(
+        # SQS Dead-Letter Queue for failed invoice generation / dispatch
+        self.invoice_dlq = sqs.Queue(
+            self,
+            "InvoiceDLQ",
+            retention_period=Duration.days(14),
+        )
+
+        self.invoice_func = lambda_.DockerImageFunction(
             self,
             "InvoiceGenerator",
             code=lambda_.DockerImageCode.from_image_asset("."),
             timeout=Duration.minutes(2),
             memory_size=1024,
+            dead_letter_queue=self.invoice_dlq,
             environment={
                 "INVOICE_BUCKET": invoice_bucket.bucket_name,
                 "INVOICE_FROM_EMAIL": INVOICE_FROM_EMAIL,
@@ -43,20 +52,13 @@ class InvoicingStack(Stack):
             },
         )
 
-        invoice_bucket.grant_read_write(invoice_func)
+        invoice_bucket.grant_read_write(self.invoice_func)
         # The ses transport uses this policy. The default transport is office365.
-        invoice_func.add_to_role_policy(
+        self.invoice_func.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["ses:SendEmail", "ses:SendRawEmail"],
                 resources=["*"],
             )
-        )
-
-        # SQS Dead-Letter Queue for failed invoice generation / dispatch
-        self.invoice_dlq = sqs.Queue(
-            self,
-            "InvoiceDLQ",
-            retention_period=Duration.days(14),
         )
 
         # Scheduled EventBridge rule: runs daily at 15:00 UTC (8:00 AM PT)
@@ -64,9 +66,40 @@ class InvoicingStack(Stack):
             self,
             "DailyInvoiceSchedule",
             schedule=events.Schedule.cron(minute="0", hour="15"),
-            targets=[targets.LambdaFunction(invoice_func, dead_letter_queue=self.invoice_dlq)],
+            targets=[targets.LambdaFunction(self.invoice_func, dead_letter_queue=self.invoice_dlq)],
+        )
+
+        # CloudWatch Alarms for monitoring failures, throttles, and DLQ messages
+        self.errors_alarm = cloudwatch.Alarm(
+            self,
+            "InvoiceErrorsAlarm",
+            metric=self.invoice_func.metric_errors(period=Duration.minutes(5)),
+            threshold=1,
+            evaluation_periods=1,
+            alarm_description="Alarm when InvoiceGenerator Lambda encounters errors",
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+
+        self.throttles_alarm = cloudwatch.Alarm(
+            self,
+            "InvoiceThrottlesAlarm",
+            metric=self.invoice_func.metric_throttles(period=Duration.minutes(5)),
+            threshold=1,
+            evaluation_periods=1,
+            alarm_description="Alarm when InvoiceGenerator Lambda is throttled",
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+
+        self.dlq_alarm = cloudwatch.Alarm(
+            self,
+            "InvoiceDLQAlarm",
+            metric=self.invoice_dlq.metric_approximate_number_of_messages_visible(period=Duration.minutes(5)),
+            threshold=1,
+            evaluation_periods=1,
+            alarm_description="Alarm when Invoice DLQ has unprocessed messages",
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
 
         cdk.CfnOutput(self, "InvoiceBucketName", value=invoice_bucket.bucket_name)
-        cdk.CfnOutput(self, "InvoiceFunctionName", value=invoice_func.function_name)
+        cdk.CfnOutput(self, "InvoiceFunctionName", value=self.invoice_func.function_name)
         cdk.CfnOutput(self, "InvoiceDlqArn", value=self.invoice_dlq.queue_arn)
