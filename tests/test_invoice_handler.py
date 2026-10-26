@@ -69,7 +69,10 @@ def test_handler_stores_pdf_and_sends_raw_email(monkeypatch: pytest.MonkeyPatch)
     assert attachment.get_filename() == "invoice-1061.pdf"
     alt_part = parsed.get_payload(0)
     assert not isinstance(alt_part, str)
-    assert alt_part.get_content_type() == "multipart/alternative"
+    assert alt_part.get_content_type() in ("multipart/related", "multipart/alternative")
+    logo_part = next((part for part in parsed.walk() if part.get_content_type() == "image/png"), None)
+    assert logo_part is not None
+    assert logo_part["Content-ID"] == "<bizkite-logo>"
     plain_part = next(part for part in parsed.walk() if part.get_content_type() == "text/plain")
     html_part = next(part for part in parsed.walk() if part.get_content_type() == "text/html")
     plain_payload = plain_part.get_payload(decode=True)

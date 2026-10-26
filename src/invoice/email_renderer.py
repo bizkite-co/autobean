@@ -211,13 +211,13 @@ def render_html(invoice: Invoice) -> str:
           
           <!-- Header Banner -->
           <tr>
-            <td style="background-color: #0f172a; padding: 24px 32px;">
+            <td style="background-color: #0f172a; padding: 20px 32px;">
               <table width="100%" border="0" cellpadding="0" cellspacing="0">
                 <tr>
-                  <td>
-                    <span style="color: #38bdf8; font-size: 20px; font-weight: 700; letter-spacing: -0.02em;">BizKite</span>
+                  <td valign="middle">
+                    <img src="cid:bizkite-logo" alt="BizKite" style="height: 36px; width: auto; max-width: 140px; display: block; border: 0; border-radius: 4px; color: #38bdf8; font-size: 20px; font-weight: 700; letter-spacing: -0.02em;" />
                   </td>
-                  <td align="right">
+                  <td align="right" valign="middle">
                     <span style="color: #94a3b8; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">Invoice #{invoice_id}</span>
                   </td>
                 </tr>
