@@ -136,6 +136,10 @@ class Invoice(BaseModel):
     bill_to: Party | None = None
     payment_methods: list[str] = Field(default_factory=list)
     pay_url: str = ""
+    payment_terms: str = ""
+    service_period: str = ""
+    service_start: date | None = None
+    service_end: date | None = None
 
     @field_validator("invoice_id", "client_name")
     @classmethod

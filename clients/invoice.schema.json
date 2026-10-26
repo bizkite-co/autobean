@@ -30,6 +30,22 @@
           "description": "Billing period YYYY-MM, e.g. 2026-10.",
           "type": "string"
         },
+        "payment_terms": {
+          "description": "Payment terms, e.g. Due on date specified, Due upon receipt.",
+          "type": "string"
+        },
+        "service_period": {
+          "description": "Human-readable coverage/service period name, e.g. January 2027.",
+          "type": "string"
+        },
+        "service_start": {
+          "description": "Service period start date, e.g. 2027-01-01.",
+          "type": "string"
+        },
+        "service_end": {
+          "description": "Service period end date, e.g. 2027-01-31.",
+          "type": "string"
+        },
         "notes": {
           "description": "Optional note to customer.",
           "type": "string"

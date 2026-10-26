@@ -59,9 +59,17 @@ def render_plain_text(invoice: Invoice) -> str:
         "=" * 50,
         f"Bill To:     {client_name}",
         f"Issue Date:  {format_date(invoice.issue_date)}",
+    ]
+
+    if invoice.service_period:
+        lines.append(f"Coverage:    {invoice.service_period}")
+    if invoice.payment_terms:
+        lines.append(f"Terms:       {invoice.payment_terms}")
+
+    lines.extend([
         f"Due Date:    {format_date(invoice.due_date)}",
         f"Total Due:   {format_money(invoice.subtotal)}",
-    ]
+    ])
 
     if invoice.pay_url:
         lines.extend([
@@ -241,6 +249,8 @@ def render_html(invoice: Invoice) -> str:
                           <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; color: #0369a1;">Due Date</div>
                           <div style="font-size: 15px; font-weight: 600; color: #0f172a; margin-top: 4px;">{due_date_str}</div>
                           <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Issued {issue_date_str}</div>
+                          {f'<div style="font-size: 11px; color: #0369a1; font-weight: 600; margin-top: 2px;">Coverage: {html.escape(invoice.service_period)}</div>' if invoice.service_period else ''}
+                          {f'<div style="font-size: 11px; color: #64748b; margin-top: 2px;">Terms: {html.escape(invoice.payment_terms)}</div>' if invoice.payment_terms else ''}
                         </td>
                       </tr>
                     </table>
