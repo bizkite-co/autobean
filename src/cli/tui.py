@@ -54,6 +54,7 @@ class AutobeanApp(App[None]):
         Binding("p", "mark_paid", "Mark Paid", show=True),
         Binding("s", "mark_sent", "Mark Sent", show=True),
         Binding("d", "process_due", "Process Due", show=True),
+        Binding("t", "send_test", "Send Test", show=True),
     ]
 
     CSS = """
@@ -100,6 +101,7 @@ class AutobeanApp(App[None]):
                         yield Button("Mark Paid (p)", id="btn-paid", variant="success", classes="action-btn")
                         yield Button("Mark Sent (s)", id="btn-sent", variant="primary", classes="action-btn")
                         yield Button("Process Due (d)", id="btn-due", variant="warning", classes="action-btn")
+                        yield Button("Send Test (t)", id="btn-test", variant="default", classes="action-btn")
                         yield Button("Refresh (r)", id="btn-refresh", variant="default", classes="action-btn")
                         yield Label("", id="status-label")
                     yield DataTable(id="invoices-table")
@@ -294,6 +296,31 @@ class AutobeanApp(App[None]):
         except Exception as exc:
             status.update(f"Error processing due: {exc}")
 
+    def action_send_test(self) -> None:
+        inv_id = self._get_selected_invoice_id()
+        status = self.query_one("#status-label", Label)
+        if not inv_id:
+            status.update("No invoice selected.")
+            return
+
+        company_id = "higginbotham"
+        for cid in self.client_store.list_ids():
+            client_entries = self.invoice_manager.list_invoices(cid)
+            if any(e.invoice_id == inv_id for e in client_entries):
+                company_id = cid
+                break
+
+        try:
+            from src.invoice.generator import generate_invoice_pdf
+            from src.invoice.mail import client_test_invoice, send_invoice_email
+            from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
+
+            invoice = client_test_invoice(company_id, invoice_id=inv_id, to_email=INVOICE_TEST_TO_EMAIL)
+            msg_id = send_invoice_email(invoice, to_email=INVOICE_TEST_TO_EMAIL, from_email=INVOICE_FROM_EMAIL)
+            status.update(f"Sent test invoice #{inv_id} to {INVOICE_TEST_TO_EMAIL} ({msg_id})")
+        except Exception as exc:
+            status.update(f"Error sending test: {exc}")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-paid":
             self.action_mark_paid()
@@ -301,5 +328,7 @@ class AutobeanApp(App[None]):
             self.action_mark_sent()
         elif event.button.id == "btn-due":
             self.action_process_due()
+        elif event.button.id == "btn-test":
+            self.action_send_test()
         elif event.button.id == "btn-refresh":
             self.action_refresh_all()

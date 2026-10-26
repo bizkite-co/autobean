@@ -8,8 +8,10 @@ SMTP transports read `INVOICE_SMTP_PASSWORD`. `smtp` also reads `INVOICE_SMTP_HO
 BizKite tenant. The app secret is `INVOICE_GRAPH_CLIENT_SECRET`.
 """
 
-INVOICE_FROM_EMAIL = "mark@bizkite.net"
-INVOICE_TEST_TO_EMAIL = "test@bizkite.net"
+import os
+
+INVOICE_FROM_EMAIL = os.environ.get("INVOICE_FROM_EMAIL", "mark@bizkite.net")
+INVOICE_TEST_TO_EMAIL = os.environ.get("INVOICE_TEST_TO_EMAIL", "test@bizkite.net")
 INVOICE_PHONE = "+1 (714) 451-4350"
 INVOICE_MAIL_TRANSPORT = "office365"
 INVOICE_SMTP_HOST = ""
