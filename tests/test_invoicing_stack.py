@@ -50,7 +50,7 @@ def test_invoice_function_is_a_container_image() -> None:
     # EventBridge schedule rule and SQS DLQ
     template.has_resource_properties(
         "AWS::Events::Rule",
-        {"ScheduleExpression": "cron(0 15 * * ? *)"},
+        {"ScheduleExpression": "cron(0 13 * * ? *)"},
     )
     template.has_resource_properties(
         "AWS::SQS::Queue",

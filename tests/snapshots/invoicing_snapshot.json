@@ -29,7 +29,7 @@
   "Resources": {
     "DailyInvoiceSchedule67E12140": {
       "Properties": {
-        "ScheduleExpression": "cron(0 15 * * ? *)",
+        "ScheduleExpression": "cron(0 13 * * ? *)",
         "State": "ENABLED",
         "Targets": [
           {
