@@ -2,9 +2,12 @@ from typing import Any
 
 import aws_cdk as cdk
 from aws_cdk import Duration, Stack
+from aws_cdk import aws_events as events
+from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_sqs as sqs
 from constructs import Construct
 
 from src.invoice.settings import (
@@ -40,7 +43,7 @@ class InvoicingStack(Stack):
             },
         )
 
-        invoice_bucket.grant_write(invoice_func)
+        invoice_bucket.grant_read_write(invoice_func)
         # The ses transport uses this policy. The default transport is office365.
         invoice_func.add_to_role_policy(
             iam.PolicyStatement(
@@ -49,5 +52,21 @@ class InvoicingStack(Stack):
             )
         )
 
+        # SQS Dead-Letter Queue for failed invoice generation / dispatch
+        self.invoice_dlq = sqs.Queue(
+            self,
+            "InvoiceDLQ",
+            retention_period=Duration.days(14),
+        )
+
+        # Scheduled EventBridge rule: runs daily at 15:00 UTC (8:00 AM PT)
+        self.schedule = events.Rule(
+            self,
+            "DailyInvoiceSchedule",
+            schedule=events.Schedule.cron(minute="0", hour="15"),
+            targets=[targets.LambdaFunction(invoice_func, dead_letter_queue=self.invoice_dlq)],
+        )
+
         cdk.CfnOutput(self, "InvoiceBucketName", value=invoice_bucket.bucket_name)
         cdk.CfnOutput(self, "InvoiceFunctionName", value=invoice_func.function_name)
+        cdk.CfnOutput(self, "InvoiceDlqArn", value=self.invoice_dlq.queue_arn)

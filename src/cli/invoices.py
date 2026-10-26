@@ -1,20 +1,28 @@
-"""CLI commands for managing invoices and registries."""
+"""CLI commands for managing invoices, registries, and reports."""
 
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import rich_click as click
+from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
 from src.cli.console import console
+from src.invoice.journal import (
+    format_invoice_issued_beancount,
+    format_invoice_paid_beancount,
+)
+from src.invoice.reports import generate_invoice_summary
 from src.invoice.service import DefaultInvoiceManager
 
 
 @click.group()
 def invoice() -> None:
-    """Manage invoices and registry."""
+    """Manage invoices, registry, and reports."""
 
 
 @invoice.command("new")
@@ -90,6 +98,143 @@ def invoice_list(company_id: str | None) -> None:
         )
 
     console.print(table)
+
+
+@invoice.command("report")
+@click.option("--company", default=None, help="Filter by company ID.")
+def invoice_report(company: str | None) -> None:
+    """Print financial reporting summary: outstanding AR, pending unbilled, and revenue totals."""
+    summary = generate_invoice_summary(company_id=company)
+    title = f"Invoice Financial Summary — {company}" if company else "Invoice Financial Summary — All Clients"
+
+    console.print(f"\n[bold]{title}[/bold] (As of {summary.as_of})")
+
+    # Overview Cards
+    grid = Table.grid(expand=True, padding=(0, 2))
+    grid.add_column()
+    grid.add_column()
+    grid.add_column()
+
+    pending_text = Text.assemble(
+        ("Pending (Unbilled)\n", "dim"),
+        (f"${summary.total_pending:,.2f}", "bold yellow"),
+        (f"  ({summary.pending_count} invoices)", "dim"),
+    )
+    if summary.overdue_send_count > 0:
+        pending_text.append(f"\n🚨 {summary.overdue_send_count} overdue to send!", style="bold red")
+
+    ar_text = Text.assemble(
+        ("Outstanding (Awaiting Payment)\n", "dim"),
+        (f"${summary.total_outstanding:,.2f}", "bold cyan"),
+        (f"  ({summary.outstanding_count} invoices)", "dim"),
+    )
+    if summary.overdue_payment_count > 0:
+        ar_text.append(f"\n⚠️ {summary.overdue_payment_count} past due (${summary.total_overdue_payment:,.2f})", style="bold red")
+
+    paid_text = Text.assemble(
+        (f"Paid YTD ({summary.as_of.year})\n", "dim"),
+        (f"${summary.total_paid_ytd:,.2f}", "bold green"),
+        (f"\nTrailing 12mo: ${summary.total_paid_trailing_12m:,.2f}", "dim green"),
+    )
+
+    grid.add_row(
+        Panel(pending_text, border_style="yellow"),
+        Panel(ar_text, border_style="cyan"),
+        Panel(paid_text, border_style="green"),
+    )
+    console.print(grid)
+
+    # Detailed Outstanding Table
+    if summary.outstanding_invoices:
+        console.print("\n[bold cyan]Outstanding Invoices (Accounts Receivable):[/bold cyan]")
+        ar_table = Table(box=None, pad_edge=False)
+        ar_table.add_column("Invoice #", style="bold")
+        ar_table.add_column("Period")
+        ar_table.add_column("Issue Date")
+        ar_table.add_column("Due Date")
+        ar_table.add_column("Amount", justify="right")
+        ar_table.add_column("Status")
+        for inv in summary.outstanding_invoices:
+            is_overdue = inv.due_date < summary.as_of
+            status_style = "bold red" if is_overdue else "cyan"
+            status_str = f"[{status_style}]OVERDUE[/{status_style}]" if is_overdue else "[cyan]sent[/cyan]"
+            ar_table.add_row(inv.invoice_id, inv.period, str(inv.issue_date), str(inv.due_date), f"${inv.amount:,.2f}", status_str)
+        console.print(ar_table)
+
+    # Detailed Pending Table
+    if summary.pending_invoices:
+        console.print("\n[bold yellow]Pending Invoices (Queued to Send):[/bold yellow]")
+        pen_table = Table(box=None, pad_edge=False)
+        pen_table.add_column("Invoice #", style="bold")
+        pen_table.add_column("Period")
+        pen_table.add_column("Send Date")
+        pen_table.add_column("Due Date")
+        pen_table.add_column("Amount", justify="right")
+        pen_table.add_column("Status")
+        for inv in summary.pending_invoices:
+            is_ready = inv.issue_date <= summary.as_of
+            status_str = "[bold red]READY TO SEND[/bold red]" if is_ready else "[yellow]pending[/yellow]"
+            pen_table.add_row(inv.invoice_id, inv.period, str(inv.issue_date), str(inv.due_date), f"${inv.amount:,.2f}", status_str)
+        console.print(pen_table)
+
+    # Detailed Paid Table (Last 12 Months)
+    if summary.paid_invoices:
+        console.print("\n[bold green]Paid Invoices (Last 12 Months):[/bold green]")
+        paid_table = Table(box=None, pad_edge=False)
+        paid_table.add_column("Invoice #", style="bold")
+        paid_table.add_column("Period")
+        paid_table.add_column("Issue Date")
+        paid_table.add_column("Amount", justify="right")
+        paid_table.add_column("Path", style="dim")
+        for inv in summary.paid_invoices[:12]:
+            paid_table.add_row(inv.invoice_id, inv.period, str(inv.issue_date), f"${inv.amount:,.2f}", inv.file_path)
+        console.print(paid_table)
+
+
+@invoice.command("process-due")
+@click.option("--date", "target_date", default=None, help="Target date YYYY-MM-DD. Defaults to today.")
+@click.option("--dry-run", is_flag=True, help="Scan and preview due invoices without sending.")
+@click.option("--no-stripe", is_flag=True, help="Do not create Stripe Checkout session.")
+def invoice_process_due(target_date: str | None, dry_run: bool, no_stripe: bool) -> None:
+    """Scan and dispatch pending invoices whose issue_date <= today."""
+    service = DefaultInvoiceManager()
+    parsed_date = date.fromisoformat(target_date) if target_date else None
+    console.print(f"Scanning for due invoices as of [info]{parsed_date or date.today()}[/]...")
+
+    results = service.process_due_invoices(
+        target_date=parsed_date,
+        dry_run=dry_run,
+        with_stripe=not no_stripe,
+    )
+    if not results:
+        console.print("[success]No pending invoices are due for dispatch.[/success]")
+        return
+
+    action_label = "Would dispatch" if dry_run else "Dispatched"
+    for entry, msg in results:
+        console.print(
+            f"  {action_label} [bold]#{entry.invoice_id}[/] ({entry.period}) for [bold green]${entry.amount:,.2f}[/] [dim]({msg})[/]"
+        )
+    console.print(f"[success]Processed {len(results)} invoice(s).[/success]")
+
+
+@invoice.command("journal")
+@click.argument("company_id")
+@click.argument("invoice_id")
+@click.option("--paid", is_flag=True, help="Show payment transaction instead of issuance transaction.")
+@click.option("--amount", default=None, help="Payment amount (if different from invoice total).")
+def invoice_journal(company_id: str, invoice_id: str, paid: bool, amount: str | None) -> None:
+    """Display the Beancount double-entry format for an invoice."""
+    from src.invoice.mail import client_test_invoice
+
+    invoice_obj = client_test_invoice(company_id, invoice_id=invoice_id)
+    if paid:
+        amt = Decimal(amount) if amount else invoice_obj.subtotal
+        output = format_invoice_paid_beancount(invoice_id, company_id, amt, date.today())
+    else:
+        output = format_invoice_issued_beancount(invoice_obj, company_id)
+
+    console.print(output, markup=False)
 
 
 @invoice.command("mark-sent")
