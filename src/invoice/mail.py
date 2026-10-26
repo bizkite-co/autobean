@@ -52,7 +52,7 @@ def client_test_invoice(
     *,
     to_email: str = INVOICE_TEST_TO_EMAIL,
     invoice_id: str = "TEST-1062",
-    pay_url: str = "https://checkout.stripe.com/c/pay/cs_test_sample",
+    pay_url: str = "",
 ) -> Invoice:
     """Build a test invoice for a registered client, addressed safely to to_email."""
     from src.invoice.client_store import TomlClientDirectory
@@ -66,9 +66,15 @@ def client_test_invoice(
     ]
     today = date.today()
     from datetime import timedelta
-    inv_id = (record.invoice and record.invoice.id) or invoice_id
-    issue_d = (record.invoice and record.invoice.date) or today
-    due_d = (record.invoice and record.invoice.due_date) or (issue_d + timedelta(days=record.agreement.net_days))
+    meta = record.invoice
+    inv_id = (meta and meta.id) or invoice_id
+    issue_d = (meta and meta.date) or today
+    due_d = (meta and meta.due_date) or (issue_d + timedelta(days=record.agreement.net_days))
+    terms = (meta.payment_terms if meta else None) or record.agreement.payment_terms
+    svc_period = (meta.service_period if meta else "") or ""
+    svc_start = meta.service_start if meta else None
+    svc_end = meta.service_end if meta else None
+
     return draft_retainer_invoice(
         record.company,
         record.agreement,
@@ -84,6 +90,10 @@ def client_test_invoice(
             phone=INVOICE_PHONE,
             website="https://bizkite.net",
         ),
+        payment_terms=terms,
+        service_period=svc_period,
+        service_start=svc_start,
+        service_end=svc_end,
     ).model_copy(update={"client_email": to_email, "pay_url": pay_url})
 
 

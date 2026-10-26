@@ -42,6 +42,8 @@
     <h2>Invoice details</h2>
     <p>Invoice no.: {{ invoice.invoice_id }}</p>
     <p>Invoice date: {{ invoice.issue_date | usdate }}</p>
+    {% if invoice.service_period %}<p>Service period: {{ invoice.service_period }}</p>{% endif %}
+    {% if invoice.payment_terms %}<p>Payment terms: {{ invoice.payment_terms }}</p>{% endif %}
     <p>Due date: {{ invoice.due_date | usdate }}</p>
   </section>
 

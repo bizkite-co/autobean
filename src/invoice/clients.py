@@ -178,8 +178,9 @@ class Agreement(BaseModel):
     fee: Decimal = Field(gt=0)
     included_hours: Decimal = Field(gt=0)
     additional_hourly_rate: Decimal = Field(gt=0)
-    payment_terms: str = "Net 30"
-    net_days: int = 30
+    payment_terms: str = "Due on date specified"
+    net_days: int = 0
+    payment_methods: list[str] = Field(default_factory=list)
     included_services: list[IncludedService]
     regular_work: list[RegularWorkItem] = Field(default_factory=list)
 
@@ -209,6 +210,10 @@ class PendingInvoiceMetadata(BaseModel):
     date: dt.date | None = None
     due_date: dt.date | None = None
     period: str | None = None
+    payment_terms: str | None = None
+    service_period: str | None = None
+    service_start: dt.date | None = None
+    service_end: dt.date | None = None
     notes: str = ""
 
 
@@ -317,6 +322,11 @@ def draft_client_invoice(
 ) -> Invoice:
     """Draft the next invoice from the client descriptor."""
     open_charges = [item for item in record.reimbursements if not item.billed]
+    meta = record.invoice
+    terms = (meta.payment_terms if meta else None) or record.agreement.payment_terms
+    svc_period = (meta.service_period if meta else "") or ""
+    svc_start = meta.service_start if meta else None
+    svc_end = meta.service_end if meta else None
     return draft_retainer_invoice(
         record.company,
         record.agreement,
@@ -326,6 +336,10 @@ def draft_client_invoice(
         issue_date=issue_date,
         due_date=due_date,
         issuer=issuer,
+        payment_terms=terms,
+        service_period=svc_period,
+        service_start=svc_start,
+        service_end=svc_end,
     )
 
 
@@ -339,6 +353,11 @@ def draft_retainer_invoice(
     due_date: dt.date,
     issuer: Party | None = None,
     reimbursements: list[Reimbursement] | None = None,
+    payment_terms: str = "",
+    service_period: str = "",
+    service_start: dt.date | None = None,
+    service_end: dt.date | None = None,
+    payment_methods: list[str] | None = None,
 ) -> Invoice:
     """One retainer line, hourly lines, and reimbursement lines that have tax."""
     if agreement.company_id != company.id:
@@ -363,10 +382,12 @@ def draft_retainer_invoice(
     recipients = mail_recipients(company)
     retainer_items = [item.title for item in agreement.regular_work]
     retainer_items.extend(item.title for item in added if item.disposition == WorkDisposition.retainer)
-    description = "# Work Performed\n\n" + "\n".join(f"* {title}" for title in retainer_items)
+    header_work = f"# Work Performed — {service_period}\n\n" if service_period else "# Work Performed\n\n"
+    description = header_work + "\n".join(f"* {title}" for title in retainer_items)
+    retainer_title = "Retainer"
     lines = [
         LineItem(
-            product="Retainer",
+            product=retainer_title,
             description=description,
             quantity=Decimal("1"),
             unit_price=agreement.fee,
@@ -420,4 +441,9 @@ def draft_retainer_invoice(
             address_lines=company.address_lines,
         ),
         line_items=lines,
+        payment_terms=payment_terms or agreement.payment_terms,
+        service_period=service_period,
+        service_start=service_start,
+        service_end=service_end,
+        payment_methods=payment_methods or agreement.payment_methods,
     )

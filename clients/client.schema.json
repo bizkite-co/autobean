@@ -127,6 +127,11 @@
           "description": "Days until payment is due.",
           "type": "integer"
         },
+        "payment_methods": {
+          "description": "Allowed payment methods for this client (e.g. Direct Deposit / ACH, Check, Wire).",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "included_services": {
           "description": "What the fee buys. Regular work must name one of these ids.",
           "type": "array",
