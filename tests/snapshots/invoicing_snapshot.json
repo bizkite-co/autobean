@@ -1,0 +1,369 @@
+{
+  "Outputs": {
+    "InvoiceBucketName": {
+      "Value": {
+        "Ref": "InvoiceStorage607FCB83"
+      }
+    },
+    "InvoiceDlqArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "InvoiceDLQ1EE7BEC3",
+          "Arn"
+        ]
+      }
+    },
+    "InvoiceFunctionName": {
+      "Value": {
+        "Ref": "InvoiceGeneratorB53C0E60"
+      }
+    }
+  },
+  "Parameters": {
+    "BootstrapVersion": {
+      "Default": "/cdk-bootstrap/hnb659fds/version",
+      "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]",
+      "Type": "AWS::SSM::Parameter::Value<String>"
+    }
+  },
+  "Resources": {
+    "DailyInvoiceSchedule67E12140": {
+      "Properties": {
+        "ScheduleExpression": "cron(0 15 * * ? *)",
+        "State": "ENABLED",
+        "Targets": [
+          {
+            "Arn": {
+              "Fn::GetAtt": [
+                "InvoiceGeneratorB53C0E60",
+                "Arn"
+              ]
+            },
+            "DeadLetterConfig": {
+              "Arn": {
+                "Fn::GetAtt": [
+                  "InvoiceDLQ1EE7BEC3",
+                  "Arn"
+                ]
+              }
+            },
+            "Id": "Target0"
+          }
+        ]
+      },
+      "Type": "AWS::Events::Rule"
+    },
+    "DailyInvoiceScheduleAllowEventRuleTestInvoicingInvoiceGenerator859465A000AE246A": {
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Fn::GetAtt": [
+            "InvoiceGeneratorB53C0E60",
+            "Arn"
+          ]
+        },
+        "Principal": "events.amazonaws.com",
+        "SourceArn": {
+          "Fn::GetAtt": [
+            "DailyInvoiceSchedule67E12140",
+            "Arn"
+          ]
+        }
+      },
+      "Type": "AWS::Lambda::Permission"
+    },
+    "InvoiceDLQ1EE7BEC3": {
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "MessageRetentionPeriod": 1209600
+      },
+      "Type": "AWS::SQS::Queue",
+      "UpdateReplacePolicy": "Delete"
+    },
+    "InvoiceDLQAlarmAA8B7B38": {
+      "Properties": {
+        "AlarmDescription": "Alarm when Invoice DLQ has unprocessed messages",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Dimensions": [
+          {
+            "Name": "QueueName",
+            "Value": {
+              "Fn::GetAtt": [
+                "InvoiceDLQ1EE7BEC3",
+                "QueueName"
+              ]
+            }
+          }
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "ApproximateNumberOfMessagesVisible",
+        "Namespace": "AWS/SQS",
+        "Period": 300,
+        "Statistic": "Maximum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      },
+      "Type": "AWS::CloudWatch::Alarm"
+    },
+    "InvoiceDLQPolicyFF1D61E4": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:SendMessage",
+              "Condition": {
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::GetAtt": [
+                      "DailyInvoiceSchedule67E12140",
+                      "Arn"
+                    ]
+                  }
+                }
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com"
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "InvoiceDLQ1EE7BEC3",
+                  "Arn"
+                ]
+              },
+              "Sid": "AllowEventRuleTestInvoicingDailyInvoiceSchedule1C06502D"
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "Queues": [
+          {
+            "Ref": "InvoiceDLQ1EE7BEC3"
+          }
+        ]
+      },
+      "Type": "AWS::SQS::QueuePolicy"
+    },
+    "InvoiceErrorsAlarm0C0CB9EF": {
+      "Properties": {
+        "AlarmDescription": "Alarm when InvoiceGenerator Lambda encounters errors",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "InvoiceGeneratorB53C0E60"
+            }
+          }
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "Errors",
+        "Namespace": "AWS/Lambda",
+        "Period": 300,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      },
+      "Type": "AWS::CloudWatch::Alarm"
+    },
+    "InvoiceGeneratorB53C0E60": {
+      "DependsOn": [
+        "InvoiceGeneratorServiceRoleDefaultPolicy97757C64",
+        "InvoiceGeneratorServiceRole54F89473"
+      ],
+      "Properties": {
+        "Code": {
+          "ImageUri": {
+            "Fn::Sub": "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/cdk-hnb659fds-container-assets-${AWS::AccountId}-${AWS::Region}:HASH_MASKED_64"
+          }
+        },
+        "DeadLetterConfig": {
+          "TargetArn": {
+            "Fn::GetAtt": [
+              "InvoiceDLQ1EE7BEC3",
+              "Arn"
+            ]
+          }
+        },
+        "Environment": {
+          "Variables": {
+            "INVOICE_BUCKET": {
+              "Ref": "InvoiceStorage607FCB83"
+            },
+            "INVOICE_FROM_EMAIL": "mark@bizkite.net",
+            "INVOICE_GRAPH_CLIENT_ID": "fe87d8b3-74b9-49ca-aa19-ce4dbce1abc6",
+            "INVOICE_GRAPH_TENANT_ID": "c88be553-b873-43c6-9680-e8bfc14fe0c8",
+            "INVOICE_MAIL_TRANSPORT": "office365",
+            "INVOICE_TEMPLATE_DIR": "templates"
+          }
+        },
+        "MemorySize": 1024,
+        "PackageType": "Image",
+        "Role": {
+          "Fn::GetAtt": [
+            "InvoiceGeneratorServiceRole54F89473",
+            "Arn"
+          ]
+        },
+        "Timeout": 120
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "InvoiceGeneratorServiceRole54F89473": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition"
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+              ]
+            ]
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "InvoiceGeneratorServiceRoleDefaultPolicy97757C64": {
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:SendMessage",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "InvoiceDLQ1EE7BEC3",
+                  "Arn"
+                ]
+              }
+            },
+            {
+              "Action": [
+                "s3:GetObject*",
+                "s3:GetBucket*",
+                "s3:List*",
+                "s3:DeleteObject*",
+                "s3:PutObject",
+                "s3:PutObjectLegalHold",
+                "s3:PutObjectRetention",
+                "s3:PutObjectTagging",
+                "s3:PutObjectVersionTagging",
+                "s3:Abort*"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "InvoiceStorage607FCB83",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "InvoiceStorage607FCB83",
+                          "Arn"
+                        ]
+                      },
+                      "/*"
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "Action": [
+                "ses:SendEmail",
+                "ses:SendRawEmail"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "PolicyName": "InvoiceGeneratorServiceRoleDefaultPolicy97757C64",
+        "Roles": [
+          {
+            "Ref": "InvoiceGeneratorServiceRole54F89473"
+          }
+        ]
+      },
+      "Type": "AWS::IAM::Policy"
+    },
+    "InvoiceStorage607FCB83": {
+      "DeletionPolicy": "Retain",
+      "Type": "AWS::S3::Bucket",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "InvoiceThrottlesAlarmEA9F9724": {
+      "Properties": {
+        "AlarmDescription": "Alarm when InvoiceGenerator Lambda is throttled",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "InvoiceGeneratorB53C0E60"
+            }
+          }
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "Throttles",
+        "Namespace": "AWS/Lambda",
+        "Period": 300,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      },
+      "Type": "AWS::CloudWatch::Alarm"
+    }
+  },
+  "Rules": {
+    "CheckBootstrapVersion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  [
+                    "1",
+                    "2",
+                    "3",
+                    "4",
+                    "5"
+                  ],
+                  {
+                    "Ref": "BootstrapVersion"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+        }
+      ]
+    }
+  }
+}
