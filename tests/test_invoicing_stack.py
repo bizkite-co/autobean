@@ -47,6 +47,15 @@ def test_invoice_function_is_a_container_image() -> None:
             }
         },
     )
+    # EventBridge schedule rule and SQS DLQ
+    template.has_resource_properties(
+        "AWS::Events::Rule",
+        {"ScheduleExpression": "cron(0 15 * * ? *)"},
+    )
+    template.has_resource_properties(
+        "AWS::SQS::Queue",
+        {"MessageRetentionPeriod": 1209600},
+    )
 
 
 def test_dockerfile_has_the_lambda_runtime_and_render_deps() -> None:

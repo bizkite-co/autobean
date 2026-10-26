@@ -15,6 +15,7 @@ from textual.coordinate import Coordinate
 from textual.widgets import Button, DataTable, Footer, Header, Label, Static, TabPane, TabbedContent
 
 from src.invoice.client_store import TomlClientDirectory
+from src.invoice.reports import generate_invoice_summary
 from src.invoice.service import DefaultInvoiceManager, InvoiceManager
 from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_MAIL_TRANSPORT, INVOICE_TEST_TO_EMAIL
 
@@ -52,6 +53,7 @@ class AutobeanApp(App[None]):
         Binding("r", "refresh_all", "Refresh", show=True),
         Binding("p", "mark_paid", "Mark Paid", show=True),
         Binding("s", "mark_sent", "Mark Sent", show=True),
+        Binding("d", "process_due", "Process Due", show=True),
     ]
 
     CSS = """
@@ -68,6 +70,11 @@ class AutobeanApp(App[None]):
     }
     .action-btn {
         margin-right: 1;
+    }
+    #summary-banner {
+        padding: 0 1;
+        margin-bottom: 1;
+        text-style: bold;
     }
     #status-label {
         color: $accent;
@@ -88,9 +95,11 @@ class AutobeanApp(App[None]):
         with TabbedContent(id="tabs"):
             with TabPane("Invoices", id="tab-invoices"):
                 with Vertical():
+                    yield Static("", id="summary-banner")
                     with Horizontal(classes="action-bar"):
                         yield Button("Mark Paid (p)", id="btn-paid", variant="success", classes="action-btn")
                         yield Button("Mark Sent (s)", id="btn-sent", variant="primary", classes="action-btn")
+                        yield Button("Process Due (d)", id="btn-due", variant="warning", classes="action-btn")
                         yield Button("Refresh (r)", id="btn-refresh", variant="default", classes="action-btn")
                         yield Label("", id="status-label")
                     yield DataTable(id="invoices-table")
@@ -161,6 +170,36 @@ class AutobeanApp(App[None]):
                 Text(e.file_path, style="dim"),
                 key=e.invoice_id,
             )
+
+        summary = generate_invoice_summary()
+        banner_text = Text.assemble(
+            ("Pending: ", "dim"),
+            (f"${summary.total_pending:,.2f}", "bold yellow"),
+            (f" ({summary.pending_count})", "dim"),
+        )
+        if summary.overdue_send_count > 0:
+            banner_text.append(f" | 🚨 {summary.overdue_send_count} Due", style="bold red")
+
+        banner_text.append("    ")
+        banner_text.append_text(
+            Text.assemble(
+                ("Outstanding AR: ", "dim"),
+                (f"${summary.total_outstanding:,.2f}", "bold cyan"),
+                (f" ({summary.outstanding_count})", "dim"),
+            )
+        )
+        if summary.overdue_payment_count > 0:
+            banner_text.append(f" | ⚠️ {summary.overdue_payment_count} Past Due", style="bold red")
+
+        banner_text.append("    ")
+        banner_text.append_text(
+            Text.assemble(
+                ("Paid YTD: ", "dim"),
+                (f"${summary.total_paid_ytd:,.2f}", "bold green"),
+                (f" ({summary.paid_count})", "dim"),
+            )
+        )
+        self.query_one("#summary-banner", Static).update(banner_text)
 
     def refresh_clients(self) -> None:
         cli_table = self.query_one("#clients-table", DataTable)
@@ -243,10 +282,24 @@ class AutobeanApp(App[None]):
         except Exception as exc:
             status.update(f"Error marking sent: {exc}")
 
+    def action_process_due(self) -> None:
+        status = self.query_one("#status-label", Label)
+        try:
+            results = self.invoice_manager.process_due_invoices()
+            self.refresh_invoices()
+            if results:
+                status.update(f"Dispatched {len(results)} due invoice(s).")
+            else:
+                status.update("No pending invoices due.")
+        except Exception as exc:
+            status.update(f"Error processing due: {exc}")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-paid":
             self.action_mark_paid()
         elif event.button.id == "btn-sent":
             self.action_mark_sent()
+        elif event.button.id == "btn-due":
+            self.action_process_due()
         elif event.button.id == "btn-refresh":
             self.action_refresh_all()

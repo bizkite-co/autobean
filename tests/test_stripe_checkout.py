@@ -71,7 +71,8 @@ def test_create_checkout_session_success(monkeypatch: pytest.MonkeyPatch) -> Non
     assert req.get_header("Authorization") == "Bearer sk_test_mock_key"
     assert req.get_header("Content-type") == "application/x-www-form-urlencoded"
 
-    parsed_body = urllib.parse.parse_qs((req.data or b"").decode("utf-8"))
+    assert isinstance(req.data, bytes)
+    parsed_body = urllib.parse.parse_qs(req.data.decode("utf-8"))
     assert parsed_body["mode"] == ["payment"]
     assert parsed_body["payment_method_types[0]"] == ["card"]
     assert parsed_body["payment_method_types[1]"] == ["us_bank_account"]

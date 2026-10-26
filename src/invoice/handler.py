@@ -13,8 +13,23 @@ from src.invoice.models import Invoice
 from src.invoice.transport import send_message
 
 
-def handler(event: dict, _context: object) -> dict[str, str]:
-    """Generate an invoice PDF, store it in S3, and send it with the configured mail transport."""
+def handler(event: dict, _context: object) -> dict[str, object]:
+    """Generate an invoice PDF, store it in S3, and send it with the configured mail transport.
+
+    If triggered by EventBridge schedule or action='process_due', processes all due pending invoices.
+    """
+    if event.get("source") == "aws.events" or event.get("action") == "process_due":
+        from src.invoice.service import DefaultInvoiceManager
+
+        service = DefaultInvoiceManager()
+        processed = service.process_due_invoices()
+        return {
+            "status": "ok",
+            "action": "process_due",
+            "processed_count": str(len(processed)),
+            "invoices": ",".join(p[0].invoice_id for p in processed),
+        }
+
     invoice = invoice_from_event(event)
     to_email = _recipient(invoice)
     from_email = os.environ["INVOICE_FROM_EMAIL"]

@@ -30,3 +30,15 @@ def test_fetcher_reads_the_imported_plaid_secret_by_name() -> None:
     rendered = json.dumps(template.to_json())
     assert "secretsmanager:GetSecretValue" in rendered
     assert "autobean/plaid" in rendered
+
+
+def test_plaid_sync_has_hourly_schedule_and_dlq() -> None:
+    template = _template()
+    template.has_resource_properties(
+        "AWS::Events::Rule",
+        {"ScheduleExpression": "rate(1 hour)"},
+    )
+    template.has_resource_properties(
+        "AWS::SQS::Queue",
+        {"MessageRetentionPeriod": 1209600},
+    )
