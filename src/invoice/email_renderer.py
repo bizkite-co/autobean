@@ -143,6 +143,8 @@ def render_html(invoice: Invoice) -> str:
         p_name = html.escape(item.product or "Item")
         p_total = format_money(item.total)
         rendered_desc = wrap_money_spans(_md.render(item.description))
+        # Keep top-level bullet points flush without deep browser indentation
+        rendered_desc = rendered_desc.replace("<ul>", '<ul style="margin: 6px 0 12px 0; padding-left: 16px;">')
         items_html.append(f"""
         <div style="margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9;">
           <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
@@ -176,7 +178,7 @@ def render_html(invoice: Invoice) -> str:
         pay_button_html = f"""
         <div style="margin-top: 16px; font-size: 13px; color: #475569;">
           <strong>Payment instructions:</strong>
-          <ul style="margin: 4px 0 0 0; padding-left: 20px;">{methods}</ul>
+          <ul style="margin: 4px 0 0 0; padding-left: 16px;">{methods}</ul>
         </div>
         """
 
@@ -201,6 +203,12 @@ def render_html(invoice: Invoice) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Invoice {invoice_id}</title>
+  <style>
+    ul {{
+      margin: 6px 0 12px 0 !important;
+      padding-left: 16px !important;
+    }}
+  </style>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #0f172a;">
   <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; padding: 32px 16px;">
