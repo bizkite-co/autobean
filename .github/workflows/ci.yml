@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main, uat]
+  pull_request:
+    branches: [main, uat]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Lint, Test & Synth (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
+
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install AWS CDK CLI
+        run: npm install -g aws-cdk
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Validate Beancount ledger
+        run: uv run bean-check ledger/main.beancount
+
+      - name: Type check (mypy)
+        run: uv run mypy src/ tests/
+
+      - name: Run unit & regression tests with coverage
+        run: uv run pytest --cov=src --cov-report=term --cov-report=xml
+
+      - name: Synthesize CDK stacks
+        run: uv run cdk synth
