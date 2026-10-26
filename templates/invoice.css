@@ -112,9 +112,8 @@ tr {
 }
 
 .col-num { width: 4%; }
-.col-date { width: 9%; }
 .col-product { width: 17%; }
-.col-desc { width: 35%; }
+.col-desc { width: 44%; }
 .col-qty { width: 5%; }
 .col-rate { width: 15%; }
 .col-amount { width: 15%; }
