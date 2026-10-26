@@ -1,7 +1,7 @@
 import json
 
 from aws_cdk import App
-from aws_cdk.assertions import Template
+from aws_cdk.assertions import Match, Template
 
 from cdk.stacks.data_pipeline import DataPipelineStack
 
@@ -41,4 +41,46 @@ def test_plaid_sync_has_hourly_schedule_and_dlq() -> None:
     template.has_resource_properties(
         "AWS::SQS::Queue",
         {"MessageRetentionPeriod": 1209600},
+    )
+    # Lambda function has dead letter config wired to SQS
+    template.has_resource_properties(
+        "AWS::Lambda::Function",
+        {"DeadLetterConfig": Match.object_like({"TargetArn": Match.any_value()})},
+    )
+
+
+def test_plaid_sync_has_cloudwatch_alarms() -> None:
+    template = _template()
+    alarms = template.find_resources("AWS::CloudWatch::Alarm")
+    assert len(alarms) == 3
+
+    # Errors alarm
+    template.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "Errors",
+            "Threshold": 1,
+            "EvaluationPeriods": 1,
+            "TreatMissingData": "notBreaching",
+        },
+    )
+    # Throttles alarm
+    template.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "Throttles",
+            "Threshold": 1,
+            "EvaluationPeriods": 1,
+            "TreatMissingData": "notBreaching",
+        },
+    )
+    # DLQ Messages visible alarm
+    template.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "ApproximateNumberOfMessagesVisible",
+            "Threshold": 1,
+            "EvaluationPeriods": 1,
+            "TreatMissingData": "notBreaching",
+        },
     )

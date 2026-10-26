@@ -11,6 +11,9 @@ from src.invoice.email_renderer import render_invoice_email, render_plain_text
 from src.invoice.generator import generate_invoice_pdf
 from src.invoice.models import Invoice
 from src.invoice.transport import send_message
+from src.logger import get_logger
+
+logger = get_logger("autobean.invoicing")
 
 
 def handler(event: dict, _context: object) -> dict[str, object]:
@@ -18,41 +21,69 @@ def handler(event: dict, _context: object) -> dict[str, object]:
 
     If triggered by EventBridge schedule or action='process_due', processes all due pending invoices.
     """
-    if event.get("source") == "aws.events" or event.get("action") == "process_due":
-        from src.invoice.service import DefaultInvoiceManager
+    logger.info("Starting invoice handler execution", extra={"event_keys": list(event.keys())})
+    try:
+        if event.get("source") == "aws.events" or event.get("action") == "process_due":
+            from src.invoice.service import DefaultInvoiceManager
 
-        service = DefaultInvoiceManager()
-        processed = service.process_due_invoices()
+            service = DefaultInvoiceManager()
+            processed = service.process_due_invoices()
+            logger.info(
+                "Processed due invoices",
+                extra={
+                    "processed_count": len(processed),
+                    "invoices": [p[0].invoice_id for p in processed],
+                },
+            )
+            return {
+                "status": "ok",
+                "action": "process_due",
+                "processed_count": str(len(processed)),
+                "invoices": ",".join(p[0].invoice_id for p in processed),
+            }
+
+        invoice = invoice_from_event(event)
+        to_email = _recipient(invoice)
+        from_email = os.environ["INVOICE_FROM_EMAIL"]
+        if not from_email.strip():
+            raise ValueError("INVOICE_FROM_EMAIL is empty")
+        bucket = os.environ["INVOICE_BUCKET"]
+        template_dir = os.environ.get("INVOICE_TEMPLATE_DIR", "templates")
+
+        pdf = generate_invoice_pdf(invoice, template_dir)
+        key = f"invoices/{invoice.issue_date.isoformat()}/{invoice.invoice_id}.pdf"
+        boto3.client("s3").put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=pdf,
+            ContentType="application/pdf",
+        )
+        message_id = send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf))
+        logger.info(
+            "Invoice successfully generated and sent",
+            extra={
+                "invoice_id": invoice.invoice_id,
+                "s3_key": key,
+                "message_id": message_id,
+                "recipient": to_email,
+            },
+        )
         return {
             "status": "ok",
-            "action": "process_due",
-            "processed_count": str(len(processed)),
-            "invoices": ",".join(p[0].invoice_id for p in processed),
+            "invoice_id": invoice.invoice_id,
+            "key": key,
+            "message_id": message_id,
         }
-
-    invoice = invoice_from_event(event)
-    to_email = _recipient(invoice)
-    from_email = os.environ["INVOICE_FROM_EMAIL"]
-    if not from_email.strip():
-        raise ValueError("INVOICE_FROM_EMAIL is empty")
-    bucket = os.environ["INVOICE_BUCKET"]
-    template_dir = os.environ.get("INVOICE_TEMPLATE_DIR", "templates")
-
-    pdf = generate_invoice_pdf(invoice, template_dir)
-    key = f"invoices/{invoice.issue_date.isoformat()}/{invoice.invoice_id}.pdf"
-    boto3.client("s3").put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=pdf,
-        ContentType="application/pdf",
-    )
-    message_id = send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf))
-    return {
-        "status": "ok",
-        "invoice_id": invoice.invoice_id,
-        "key": key,
-        "message_id": message_id,
-    }
+    except Exception as exc:
+        logger.error(
+            "Invoice handler execution failed",
+            exc_info=True,
+            extra={
+                "error_type": type(exc).__name__,
+                "error_message": str(exc),
+            },
+        )
+        raise
 
 
 def invoice_from_event(event: dict) -> Invoice:

@@ -56,6 +56,42 @@ def test_invoice_function_is_a_container_image() -> None:
         "AWS::SQS::Queue",
         {"MessageRetentionPeriod": 1209600},
     )
+    # Lambda function has dead letter config wired to SQS
+    template.has_resource_properties(
+        "AWS::Lambda::Function",
+        {"DeadLetterConfig": Match.object_like({"TargetArn": Match.any_value()})},
+    )
+    # CloudWatch alarms for Errors, Throttles, and DLQ message count
+    alarms = template.find_resources("AWS::CloudWatch::Alarm")
+    assert len(alarms) == 3
+
+    template.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "Errors",
+            "Threshold": 1,
+            "EvaluationPeriods": 1,
+            "TreatMissingData": "notBreaching",
+        },
+    )
+    template.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "Throttles",
+            "Threshold": 1,
+            "EvaluationPeriods": 1,
+            "TreatMissingData": "notBreaching",
+        },
+    )
+    template.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "ApproximateNumberOfMessagesVisible",
+            "Threshold": 1,
+            "EvaluationPeriods": 1,
+            "TreatMissingData": "notBreaching",
+        },
+    )
 
 
 def test_dockerfile_has_the_lambda_runtime_and_render_deps() -> None:
