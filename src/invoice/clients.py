@@ -382,12 +382,14 @@ def draft_retainer_invoice(
     recipients = mail_recipients(company)
     retainer_items = [item.title for item in agreement.regular_work]
     retainer_items.extend(item.title for item in added if item.disposition == WorkDisposition.retainer)
-    header_work = f"# Work Performed — {service_period}\n\n" if service_period else "# Work Performed\n\n"
-    description = header_work + "\n".join(f"* {title}" for title in retainer_items)
-    retainer_title = "Retainer"
+    work_section = "# Work Performed\n\n" + "\n".join(f"* {title}" for title in retainer_items)
+    if service_period:
+        description = f"Monthly retainer fee for {service_period}.\n\n{work_section}"
+    else:
+        description = work_section
     lines = [
         LineItem(
-            product=retainer_title,
+            product="Retainer",
             description=description,
             quantity=Decimal("1"),
             unit_price=agreement.fee,

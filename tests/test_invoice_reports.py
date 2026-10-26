@@ -39,7 +39,7 @@ def test_beancount_formatting() -> None:
 
 def test_process_due_invoices_dry_run() -> None:
     manager = DefaultInvoiceManager()
-    results = manager.process_due_invoices(target_date=date(2026, 10, 25), dry_run=True)
+    results = manager.process_due_invoices(target_date=date(2026, 12, 31), dry_run=True)
     assert len(results) >= 1
     entry, msg = results[0]
     assert entry.invoice_id == "1062"
