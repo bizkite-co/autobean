@@ -13,6 +13,18 @@ service_start = 2027-01-01
 service_end = 2027-01-31
 
 [[added]]
+id = "php-cve"
+title = "Review recent PHP CVE and verify we had no exposure."
+
+[[added]]
+id = "wordpress-path-error"
+title = "15 minute resolution of the 10/15 navigation error"
+
+[[added]]
+id = "wordpress-incident-report"
+title = "Produce incident report of the 10/15 navigation error"
+
+[[added]]
 id = "user-support"
 title = "User maintenance support."
 

@@ -11,7 +11,7 @@ from src.invoice.transport import send_message
 def send_invoice_email(invoice: Invoice, *, to_email: str, from_email: str, template_dir: str = "templates") -> str:
     """Render the invoice and send it with the configured transport. Returns the message id."""
     pdf = generate_invoice_pdf(invoice, template_dir)
-    return send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf))
+    return send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf, template_dir=template_dir))
 
 
 def test_invoice() -> Invoice:

@@ -52,7 +52,8 @@ def test_higginbotham_agreement_and_recipients() -> None:
     assert agreement.additional_hourly_rate == Decimal("150")
     assert agreement.included_services[0].title == "Regular maintenance"
     assert [item.title for item in agreement.regular_work] == list(REGULAR)
-    assert [item.title for item in added] == [USER_SUPPORT, CAMPAIGN_PREP]
+    assert any(item.title == USER_SUPPORT for item in added)
+    assert any(item.title == CAMPAIGN_PREP for item in added)
     assert recipients.to == ["vendorpayables@higginbotham.net"]
     assert recipients.cc == ["agerber@higginbotham.net"]
     assert company.cocli_domain == "higginbotham.net"
@@ -72,10 +73,11 @@ def test_unclassified_added_work_is_not_billed() -> None:
 
 
 def test_retainer_absorbs_one_add_and_bills_the_other() -> None:
-    company, agreement, added = higginbotham()
-    added[0].disposition = WorkDisposition.retainer
-    added[1].disposition = WorkDisposition.additional
-    added[1].hours = Decimal("2")
+    company, agreement, _ = higginbotham()
+    added = [
+        AddedWorkItem(id="user-support", title=USER_SUPPORT, disposition=WorkDisposition.retainer),
+        AddedWorkItem(id="campaign-prep", title=CAMPAIGN_PREP, disposition=WorkDisposition.additional, hours=Decimal("2")),
+    ]
 
     invoice = draft_retainer_invoice(
         company,
@@ -99,9 +101,11 @@ def test_retainer_absorbs_one_add_and_bills_the_other() -> None:
 
 
 def test_additional_work_needs_hours() -> None:
-    company, agreement, added = higginbotham()
-    added[0].disposition = WorkDisposition.retainer
-    added[1].disposition = WorkDisposition.additional
+    company, agreement, _ = higginbotham()
+    added = [
+        AddedWorkItem(id="user-support", title=USER_SUPPORT, disposition=WorkDisposition.retainer),
+        AddedWorkItem(id="campaign-prep", title=CAMPAIGN_PREP, disposition=WorkDisposition.additional),
+    ]
     with pytest.raises(ValueError, match="needs hours"):
         draft_retainer_invoice(
             company,

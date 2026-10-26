@@ -1,8 +1,10 @@
 import json
 import os
 from email.mime.application import MIMEApplication
+from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from pathlib import Path
 from uuid import uuid4
 
 import boto3
@@ -58,7 +60,11 @@ def handler(event: dict, _context: object) -> dict[str, object]:
             Body=pdf,
             ContentType="application/pdf",
         )
-        message_id = send_message(from_email, to_email, _raw_message(invoice, from_email, to_email, pdf))
+        message_id = send_message(
+            from_email,
+            to_email,
+            _raw_message(invoice, from_email, to_email, pdf, template_dir=template_dir),
+        )
         logger.info(
             "Invoice successfully generated and sent",
             extra={
@@ -107,7 +113,14 @@ def _recipient(invoice: Invoice) -> str:
     return email
 
 
-def _raw_message(invoice: Invoice, from_email: str, to_email: str, pdf: bytes) -> str:
+def _raw_message(
+    invoice: Invoice,
+    from_email: str,
+    to_email: str,
+    pdf: bytes,
+    *,
+    template_dir: str = "templates",
+) -> str:
     message = MIMEMultipart("mixed")
     message["Subject"] = f"Invoice {invoice.invoice_id}"
     message["From"] = from_email
@@ -119,7 +132,19 @@ def _raw_message(invoice: Invoice, from_email: str, to_email: str, pdf: bytes) -
     alt = MIMEMultipart("alternative")
     alt.attach(MIMEText(plain, "plain", "utf-8"))
     alt.attach(MIMEText(rich_html, "html", "utf-8"))
-    message.attach(alt)
+
+    # Bundle inline logo in multipart/related if template asset is available
+    logo_file = Path(template_dir) / "sky-kite.png"
+    if logo_file.exists():
+        related = MIMEMultipart("related")
+        related.attach(alt)
+        img = MIMEImage(logo_file.read_bytes(), _subtype="png")
+        img.add_header("Content-ID", "<bizkite-logo>")
+        img.add_header("Content-Disposition", "inline", filename="sky-kite.png")
+        related.attach(img)
+        message.attach(related)
+    else:
+        message.attach(alt)
 
     attachment = MIMEApplication(pdf, _subtype="pdf")
     attachment.add_header(

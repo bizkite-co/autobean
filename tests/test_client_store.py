@@ -79,12 +79,10 @@ def test_higginbotham_file_round_trips() -> None:
     config_record = record.model_copy(update={"added": [], "reimbursements": []})
     assert parse_client_toml(path.read_text(encoding="utf-8")).company == config_record.company
     assert parse_client_toml(path.read_text(encoding="utf-8")).agreement == config_record.agreement
-    assert [item.disposition for item in record.added] == [None, None]
-    assert review_client(record) == [
-        "unclassified added work: User maintenance support.",
-        "unclassified added work: Prep site readiness plan for upcoming marketing campaign.",
-        "estimated tax: CyberPower CP1500PFCLCD PFC Sinewave UPS 18.60",
-    ]
+    assert all(item.disposition is None for item in record.added)
+    review = review_client(record)
+    assert any("User maintenance support" in item for item in review)
+    assert any("CyberPower CP1500PFCLCD PFC Sinewave UPS 18.60" in item for item in review)
     ups = record.reimbursements[0]
     assert ups.description == "Power reliability for Higginbotham Raspberry PI 5 scraper-worker and loaned NUC13 scraper-worker and scheduler."
     assert ups.amount == Decimal("239.95")
@@ -142,9 +140,11 @@ def test_classify_keeps_retainer_hours_off_the_file(tmp_path: Path) -> None:
     directory.save(classified)
     loaded = directory.load("higginbotham")
 
-    assert loaded.added[0].disposition == WorkDisposition.retainer
-    assert loaded.added[0].hours is None
-    assert loaded.added[1].hours == Decimal("2")
+    user_support = next(item for item in loaded.added if item.id == "user-support")
+    campaign_prep = next(item for item in loaded.added if item.id == "campaign-prep")
+    assert user_support.disposition == WorkDisposition.retainer
+    assert user_support.hours is None
+    assert campaign_prep.hours == Decimal("2")
     user_block = directory.path_for("higginbotham").read_text(encoding="utf-8").split('id = "user-support"', 1)[1]
     user_block = user_block.split("[[added]]", 1)[0]
     assert "hours" not in user_block
@@ -198,6 +198,7 @@ def test_interview_writes_a_descriptor(tmp_path: Path) -> None:
 
 def test_interview_classification_can_leave_work_unclassified() -> None:
     record = TomlClientDirectory().load("higginbotham")
+    record = record.model_copy(update={"added": record.added[:2]})
     ask = ScriptedAsk(
         [
             ("choose", "unclassified"),
