@@ -87,10 +87,10 @@ def _payload(raw_message: str, to_email: str) -> dict[str, object]:
     return {"message": graph_message, "saveToSentItems": True}
 
 
-def _parts(message: Message) -> tuple[str, str, list[dict[str, str]]]:
+def _parts(message: Message) -> tuple[str, str, list[dict[str, object]]]:
     plain_body = ""
     html_body = ""
-    attachments: list[dict[str, str]] = []
+    attachments: list[dict[str, object]] = []
     for part in message.walk():
         if part.is_multipart():
             continue
@@ -111,6 +111,21 @@ def _parts(message: Message) -> tuple[str, str, list[dict[str, str]]]:
                     "contentBytes": base64.b64encode(pdf).decode("ascii"),
                 }
             )
+        elif kind.startswith("image/"):
+            data = part.get_payload(decode=True)
+            img_bytes = data if isinstance(data, bytes) else b""
+            filename = part.get_filename() or "image.png"
+            cid = (part.get("Content-ID") or "").strip("<>")
+            att: dict[str, object] = {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "name": filename,
+                "contentType": kind,
+                "contentBytes": base64.b64encode(img_bytes).decode("ascii"),
+            }
+            if cid:
+                att["contentId"] = cid
+                att["isInline"] = True
+            attachments.append(att)
     if html_body:
         return html_body, "HTML", attachments
     return plain_body, "Text", attachments
