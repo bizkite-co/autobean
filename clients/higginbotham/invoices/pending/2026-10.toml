@@ -17,6 +17,10 @@ id = "php-cve"
 title = "Review recent PHP CVE and verify we had no exposure."
 
 [[added]]
+id = "php-remediate"
+title = "Review all possible PHP vulnurabilities and rectify them in the short term before we decommission the WordPress wrapper site."
+
+[[added]]
 id = "wordpress-path-error"
 title = "15 minute resolution of the 10/15 navigation error"
 
