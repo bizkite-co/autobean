@@ -4,7 +4,7 @@
 
 [invoice]
 id = "1062"
-date = 2026-10-23
+date = 2026-10-26
 due_date = 2026-11-01
 period = "2026-10"
 payment_terms = "Due on date specified"
@@ -14,26 +14,32 @@ service_end = 2027-01-31
 
 [[added]]
 id = "php-cve"
+disposition = "retainer"
 title = "Review recent PHP CVE and verify we had no exposure."
 
 [[added]]
 id = "php-remediate"
-title = "Review all possible PHP vulnurabilities and rectify them in the short term before we decommission the WordPress wrapper site."
+disposition = "retainer"
+title = "Review all possible PHP vulnerabilities and rectify them in the short term before we decommission the WordPress wrapper site."
 
 [[added]]
 id = "wordpress-path-error"
+disposition = "retainer"
 title = "15 minute resolution of the 10/15 navigation error"
 
 [[added]]
 id = "wordpress-incident-report"
+disposition = "retainer"
 title = "Produce incident report of the 10/15 navigation error"
 
 [[added]]
 id = "user-support"
+disposition = "retainer"
 title = "User maintenance support."
 
 [[added]]
 id = "campaign-prep"
+disposition = "retainer"
 title = "Prep site readiness plan for upcoming marketing campaign."
 
 [[reimbursement]]

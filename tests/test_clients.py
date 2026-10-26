@@ -60,12 +60,13 @@ def test_higginbotham_agreement_and_recipients() -> None:
 
 
 def test_unclassified_added_work_is_not_billed() -> None:
-    company, agreement, added = higginbotham()
+    company, agreement, _ = higginbotham()
+    unclassified = [AddedWorkItem(id="work-1", title="Some unclassified work", disposition=None)]
     with pytest.raises(ValueError, match="classify added work"):
         draft_retainer_invoice(
             company,
             agreement,
-            added,
+            unclassified,
             invoice_id="1062",
             issue_date=date(2026, 10, 31),
             due_date=date(2026, 11, 30),

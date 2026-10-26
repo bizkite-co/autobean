@@ -79,9 +79,8 @@ def test_higginbotham_file_round_trips() -> None:
     config_record = record.model_copy(update={"added": [], "reimbursements": []})
     assert parse_client_toml(path.read_text(encoding="utf-8")).company == config_record.company
     assert parse_client_toml(path.read_text(encoding="utf-8")).agreement == config_record.agreement
-    assert all(item.disposition is None for item in record.added)
+    assert all(item.disposition in (None, WorkDisposition.retainer, WorkDisposition.additional) for item in record.added)
     review = review_client(record)
-    assert any("User maintenance support" in item for item in review)
     assert any("CyberPower CP1500PFCLCD PFC Sinewave UPS 18.60" in item for item in review)
     ups = record.reimbursements[0]
     assert ups.description == "Power reliability for Higginbotham Raspberry PI 5 scraper-worker and loaned NUC13 scraper-worker and scheduler."

@@ -29,7 +29,7 @@ included_hours = "10"
 additional_hourly_rate = "150"
 payment_terms = "Due on date specified"
 net_days = 0
-payment_methods = ["Direct Deposit / ACH"]
+payment_methods = ["Direct Deposit / ACH (instructions on file)"]
 
 [[agreement.included_services]]
 id = "regular-maintenance"
