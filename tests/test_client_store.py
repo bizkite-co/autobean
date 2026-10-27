@@ -16,7 +16,13 @@ from src.invoice.client_store import (
     render_client_toml,
     review_client,
 )
-from src.invoice.clients import AgreementDirectory, ClientDirectory, WorkDisposition
+from src.invoice.clients import (
+    AddedWorkItem,
+    AgreementDirectory,
+    ClientDirectory,
+    Reimbursement,
+    WorkDisposition,
+)
 
 
 class ScriptedAsk:
@@ -80,9 +86,19 @@ def test_higginbotham_file_round_trips() -> None:
     assert parse_client_toml(path.read_text(encoding="utf-8")).company == config_record.company
     assert parse_client_toml(path.read_text(encoding="utf-8")).agreement == config_record.agreement
     assert all(item.disposition in (None, WorkDisposition.retainer, WorkDisposition.additional) for item in record.added)
-    review = review_client(record)
+
+    ups = Reimbursement(
+        id="cyberpower-cp1500pfclcd",
+        title="CyberPower CP1500PFCLCD PFC Sinewave UPS",
+        description="Power reliability for Higginbotham Raspberry PI 5 scraper-worker and loaned NUC13 scraper-worker and scheduler.",
+        amount=Decimal("239.95"),
+        tax=Decimal("18.60"),
+        tax_estimated=True,
+        shipping=Decimal("0.00"),
+    )
+    test_record = record.model_copy(update={"reimbursements": [ups]})
+    review = review_client(test_record)
     assert any("CyberPower CP1500PFCLCD PFC Sinewave UPS 18.60" in item for item in review)
-    ups = record.reimbursements[0]
     assert ups.description == "Power reliability for Higginbotham Raspberry PI 5 scraper-worker and loaned NUC13 scraper-worker and scheduler."
     assert ups.amount == Decimal("239.95")
     assert ups.tax == Decimal("18.60")
@@ -134,6 +150,14 @@ def test_company_id_must_match_the_file_name(tmp_path: Path) -> None:
 def test_classify_keeps_retainer_hours_off_the_file(tmp_path: Path) -> None:
     directory = TomlClientDirectory(tmp_path)
     record = TomlClientDirectory().load("higginbotham")
+    record = record.model_copy(
+        update={
+            "added": [
+                AddedWorkItem(id="user-support", title="User maintenance support."),
+                AddedWorkItem(id="campaign-prep", title="Prep site readiness plan."),
+            ]
+        }
+    )
     classified = classify_added(record, "user-support", WorkDisposition.retainer, Decimal("4"))
     classified = classify_added(classified, "campaign-prep", WorkDisposition.additional, Decimal("2"))
     directory.save(classified)
@@ -197,7 +221,14 @@ def test_interview_writes_a_descriptor(tmp_path: Path) -> None:
 
 def test_interview_classification_can_leave_work_unclassified() -> None:
     record = TomlClientDirectory().load("higginbotham")
-    record = record.model_copy(update={"added": record.added[:2]})
+    record = record.model_copy(
+        update={
+            "added": [
+                AddedWorkItem(id="work-1", title="Work 1"),
+                AddedWorkItem(id="work-2", title="Work 2"),
+            ]
+        }
+    )
     ask = ScriptedAsk(
         [
             ("choose", "unclassified"),

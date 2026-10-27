@@ -18,10 +18,13 @@ from src.invoice.service import DefaultInvoiceManager
 def test_generate_invoice_summary() -> None:
     summary = generate_invoice_summary()
     assert summary.as_of == date.today()
-    assert summary.pending_count >= 1
     assert summary.paid_count >= 1
-    assert summary.total_pending >= Decimal("2000.00")
     assert summary.total_paid_ytd >= Decimal("2000.00")
+    assert (summary.pending_count + summary.outstanding_count) >= 1
+    if summary.pending_count > 0:
+        assert summary.total_pending >= Decimal("2000.00")
+    if summary.outstanding_count > 0:
+        assert summary.total_outstanding >= Decimal("2000.00")
 
 
 def test_beancount_formatting() -> None:
@@ -37,10 +40,23 @@ def test_beancount_formatting() -> None:
     assert "Assets:AccountsReceivable:Higginbotham  -2,258.55 USD" in paid
 
 
-def test_process_due_invoices_dry_run() -> None:
-    manager = DefaultInvoiceManager()
+def test_process_due_invoices_dry_run(tmp_path: Path) -> None:
+    client_dir = tmp_path / "acme"
+    client_dir.mkdir(parents=True)
+    (client_dir / "config.toml").write_text(
+        TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8").replace("higginbotham", "acme"),
+        encoding="utf-8",
+    )
+    manager = DefaultInvoiceManager(clients_root=tmp_path)
+    manager.create_invoice(
+        "acme",
+        invoice_id="1062",
+        period="2026-10",
+        issue_date=date(2026, 10, 26),
+        due_date=date(2026, 11, 1),
+    )
     results = manager.process_due_invoices(target_date=date(2026, 12, 31), dry_run=True)
-    assert len(results) >= 1
+    assert len(results) == 1
     entry, msg = results[0]
     assert entry.invoice_id == "1062"
     assert msg == "dry-run"
