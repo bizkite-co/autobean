@@ -292,9 +292,28 @@ def create_new_invoice(
     # Determine invoice ID
     chosen_id = invoice_id or get_next_invoice_id(root)
 
-    # Determine due date
-    net_days = getattr(record.agreement, "net_days", 0)
-    chosen_due_date = due_date or (today + timedelta(days=net_days))
+    # Determine date (issue_date): use agreement.send_day if configured
+    send_day = getattr(record.agreement, "send_day", None)
+    if issue_date:
+        chosen_date = issue_date
+    elif send_day and re.match(r"^\d{4}-\d{2}$", chosen_period):
+        p_year, p_month = int(chosen_period[:4]), int(chosen_period[5:7])
+        chosen_date = date(p_year, p_month, send_day)
+    else:
+        chosen_date = date.today()
+
+    # Determine due date: use agreement.due_day (1st of next month) or net_days
+    due_day = getattr(record.agreement, "due_day", None)
+    if due_date:
+        chosen_due_date = due_date
+    elif due_day and re.match(r"^\d{4}-\d{2}$", chosen_period):
+        p_year, p_month = int(chosen_period[:4]), int(chosen_period[5:7])
+        due_m = 1 if p_month == 12 else p_month + 1
+        due_y = p_year + 1 if p_month == 12 else p_year
+        chosen_due_date = date(due_y, due_m, due_day)
+    else:
+        net_days = getattr(record.agreement, "net_days", 0) or 0
+        chosen_due_date = chosen_date + timedelta(days=net_days)
 
     # Determine terms and coverage / service period
     chosen_terms = payment_terms or getattr(record.agreement, "payment_terms", "Due on date specified")
@@ -302,14 +321,44 @@ def create_new_invoice(
     chosen_service_start = service_start
     chosen_service_end = service_end
 
-    if not chosen_service_period and re.match(r"^\d{4}-\d{2}$", chosen_period):
-        p_year, p_month = int(chosen_period[:4]), int(chosen_period[5:7])
-        chosen_service_period = f"{calendar.month_name[p_month]} {p_year}"
-        if not chosen_service_start:
-            chosen_service_start = date(p_year, p_month, 1)
-        if not chosen_service_end:
-            last_day = calendar.monthrange(p_year, p_month)[1]
-            chosen_service_end = date(p_year, p_month, last_day)
+    if not chosen_service_period:
+        # Check previous invoices in sent/ or pending/ to advance coverage forward
+        last_service_start: date | None = None
+        for toml_path in sorted(invoices_dir.glob("**/*.toml")):
+            if toml_path.name == "config.toml":
+                continue
+            try:
+                import tomllib
+
+                data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+                inv_section = data.get("invoice", {})
+                if isinstance(inv_section, dict) and "service_start" in inv_section:
+                    s_val = inv_section["service_start"]
+                    if isinstance(s_val, str):
+                        s_date = date.fromisoformat(s_val)
+                        if last_service_start is None or s_date > last_service_start:
+                            last_service_start = s_date
+                    elif isinstance(s_val, date):
+                        if last_service_start is None or s_val > last_service_start:
+                            last_service_start = s_val
+            except Exception:
+                continue
+
+        if last_service_start is not None:
+            sy = last_service_start.year + (last_service_start.month // 12)
+            sm = 1 if last_service_start.month == 12 else last_service_start.month + 1
+            chosen_service_start = date(sy, sm, 1)
+            last_day = calendar.monthrange(sy, sm)[1]
+            chosen_service_end = date(sy, sm, last_day)
+            chosen_service_period = f"{calendar.month_name[sm]} {sy}"
+        elif re.match(r"^\d{4}-\d{2}$", chosen_period):
+            p_year, p_month = int(chosen_period[:4]), int(chosen_period[5:7])
+            chosen_service_period = f"{calendar.month_name[p_month]} {p_year}"
+            if not chosen_service_start:
+                chosen_service_start = date(p_year, p_month, 1)
+            if not chosen_service_end:
+                last_day = calendar.monthrange(p_year, p_month)[1]
+                chosen_service_end = date(p_year, p_month, last_day)
 
     # Base retainer amount
     amount = record.agreement.fee
@@ -322,7 +371,7 @@ def create_new_invoice(
         "",
         "[invoice]",
         f'id = "{chosen_id}"',
-        f"date = {today.isoformat()}",
+        f"date = {chosen_date.isoformat()}",
         f"due_date = {chosen_due_date.isoformat()}",
         f'period = "{chosen_period}"',
     ]
@@ -356,7 +405,7 @@ def create_new_invoice(
     entry = InvoiceRegistryEntry(
         invoice_id=chosen_id,
         period=chosen_period,
-        issue_date=today,
+        issue_date=chosen_date,
         due_date=chosen_due_date,
         amount=amount,
         status="pending",

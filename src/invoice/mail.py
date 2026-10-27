@@ -71,7 +71,7 @@ def client_test_invoice(
     client_id: str,
     *,
     to_email: str = INVOICE_TEST_TO_EMAIL,
-    invoice_id: str = "TEST-1062",
+    invoice_id: str | None = None,
     pay_url: str = "",
 ) -> Invoice:
     """Build a test invoice for a registered client, addressed safely to to_email."""
@@ -87,7 +87,7 @@ def client_test_invoice(
     today = date.today()
     from datetime import timedelta
     meta = record.invoice
-    inv_id = (meta and meta.id) or invoice_id
+    inv_id = invoice_id or (meta and meta.id) or "TEST-1062"
     issue_d = (meta and meta.date) or today
     due_d = (meta and meta.due_date) or (issue_d + timedelta(days=record.agreement.net_days))
     terms = (meta.payment_terms if meta else None) or record.agreement.payment_terms
@@ -153,7 +153,7 @@ def client_live_invoice(
     meta = record.invoice
     today = date.today()
 
-    inv_id = (meta and meta.id) or invoice_id or "1062"
+    inv_id = invoice_id or (meta and meta.id) or "1062"
     issue_d = (meta and meta.date) or today
     due_d = (meta and meta.due_date) or (issue_d + timedelta(days=record.agreement.net_days))
     terms = (meta.payment_terms if meta else None) or record.agreement.payment_terms

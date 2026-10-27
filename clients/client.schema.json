@@ -127,6 +127,18 @@
           "description": "Days until payment is due.",
           "type": "integer"
         },
+        "send_day": {
+          "description": "Day of the month to issue/send auto-generated invoices (e.g. 15 for the 15th).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31
+        },
+        "due_day": {
+          "description": "Day of the following month payment is due (e.g. 1 for the 1st of next month).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31
+        },
         "payment_methods": {
           "description": "Allowed payment methods for this client (e.g. Direct Deposit / ACH, Check, Wire).",
           "type": "array",

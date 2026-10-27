@@ -1,0 +1,16 @@
+#:schema ../../invoice.schema.json
+
+[invoice]
+id = "1063"
+date = 2026-11-15
+due_date = 2026-12-01
+period = "2026-11"
+payment_terms = "Due on date specified"
+service_period = "February 2027"
+service_start = 2027-02-01
+service_end = 2027-02-28
+
+[[added]]
+id = "resolved-minor-botnet-registration-incident"
+title = "Resolved minor botnet registration incident"
+disposition = "retainer"

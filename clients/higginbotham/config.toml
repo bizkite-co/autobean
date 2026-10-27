@@ -1,6 +1,9 @@
-#:schema ../client.schema.json
-# Standard settings and standing contract for Higginbotham.
-# Regular work is included in the monthly retainer fee.
+#:schema ./client.schema.json
+# Client descriptor for Autobean. Tombi uses the schema above while you edit.
+# The company and agreement are the standing contract. Regular work is included in the fee.
+# Leave [[added]] unclassified until you run: ab client classify <company-id>
+# [[reimbursement]] is a pass-through charge. Leave tax off until the amount is known.
+# Quote money as decimals, for example "150.00". A bare 150.00 is a float and is rejected.
 
 [company]
 id = "higginbotham"
@@ -29,6 +32,8 @@ included_hours = "10"
 additional_hourly_rate = "150"
 payment_terms = "Due on date specified"
 net_days = 0
+send_day = 15
+due_day = 1
 payment_methods = ["Direct Deposit / ACH (instructions on file)"]
 
 [[agreement.included_services]]

@@ -138,8 +138,14 @@ class TomlClientDirectory:
         slug = record.company.id
         config_path = self.root / slug / "config.toml"
         if config_path.is_file():
-            config_record = record.model_copy(update={"added": [], "reimbursements": []})
-            config_path.write_text(render_client_toml(config_record), encoding="utf-8")
+            try:
+                disk_record = parse_client_toml(config_path.read_text(encoding="utf-8"), source=str(config_path))
+                if disk_record.company != record.company or disk_record.agreement != record.agreement:
+                    config_record = record.model_copy(update={"added": [], "reimbursements": []})
+                    config_path.write_text(render_client_toml(config_record), encoding="utf-8")
+            except Exception:
+                config_record = record.model_copy(update={"added": [], "reimbursements": []})
+                config_path.write_text(render_client_toml(config_record), encoding="utf-8")
             if record.added or record.reimbursements or record.invoice:
                 pending_dir = self.root / slug / "invoices" / "pending"
                 if not pending_dir.is_dir():
@@ -369,8 +375,14 @@ def _agreement_lines(agreement: Agreement) -> list[str]:
     ]
     if agreement.payment_terms:
         lines.append(_field("payment_terms", agreement.payment_terms))
-    if agreement.net_days:
+    if agreement.net_days is not None:
         lines.append(f"net_days = {agreement.net_days}")
+    if agreement.send_day is not None:
+        lines.append(f"send_day = {agreement.send_day}")
+    if agreement.due_day is not None:
+        lines.append(f"due_day = {agreement.due_day}")
+    if agreement.payment_methods:
+        lines.append(f"payment_methods = {json.dumps(agreement.payment_methods)}")
     for service in agreement.included_services:
         lines.extend(["", "[[agreement.included_services]]", _field("id", service.id), _field("title", service.title)])
     for item in agreement.regular_work:
