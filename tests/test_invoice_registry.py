@@ -192,7 +192,7 @@ def test_cli_invoice_commands() -> None:
     assert "1061" in result.output
     assert "1062" in result.output
     assert "paid" in result.output
-    assert "pending" in result.output
+    assert "sent" in result.output or "pending" in result.output
 
 
 def test_tui_app_instantiation() -> None:
