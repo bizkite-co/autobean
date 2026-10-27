@@ -291,6 +291,15 @@ def add_reimbursement(record: ClientRecord, item: Reimbursement) -> ClientRecord
     return ClientRecord.model_validate(updated.model_dump())
 
 
+def add_added_work(record: ClientRecord, item: AddedWorkItem) -> ClientRecord:
+    """Add a work product or extra task. The same id cannot be added twice."""
+    existing_ids = {w.id for w in record.added}
+    if item.id in existing_ids:
+        raise ValueError(f"work item '{item.id}' already exists on {record.company.id}")
+    updated = record.model_copy(update={"added": [*record.added, item]})
+    return ClientRecord.model_validate(updated.model_dump())
+
+
 def set_reimbursement_tax(record: ClientRecord, item_id: str, tax: Decimal) -> ClientRecord:
     """Fill in sales tax so the charge can go on an invoice."""
     found = False

@@ -1,5 +1,6 @@
 import asyncio
 from io import StringIO
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
@@ -61,3 +62,39 @@ def test_send_test_with_stripe_option() -> None:
         result = runner.invoke(cli, ["send-test", "--stripe", "--to", "test@bizkite.net"])
     assert result.exit_code == 0
     assert "https://checkout.stripe.com/test" in result.output
+
+
+def test_cli_add_work_commands(tmp_path: Path) -> None:
+    from pathlib import Path
+    from src.invoice.client_store import TomlClientDirectory
+    from src.invoice.service import DefaultInvoiceManager
+
+    client_dir = tmp_path / "acme"
+    client_dir.mkdir(parents=True)
+    (client_dir / "config.toml").write_text(
+        TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8").replace("higginbotham", "acme"),
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+    with patch("src.cli.invoices.DefaultInvoiceManager", return_value=DefaultInvoiceManager(clients_root=tmp_path)), \
+         patch("src.cli.invoices.get_client_invoices_dir", return_value=tmp_path / "acme" / "invoices"):
+        # 1. Test add-work auto-creates pending invoice and adds work item
+        res1 = runner.invoke(
+            cli,
+            ["invoice", "add-work", "acme", "Resolved minor botnet incident", "--disposition", "retainer"],
+        )
+        assert res1.exit_code == 0
+        assert "Added work product" in res1.output
+        assert "resolved-minor-botnet-incident" in res1.output
+
+        # 2. Test client workproduct alias
+        res2 = runner.invoke(
+            cli,
+            ["client", "workproduct", "acme", "Custom migration support", "--disposition", "additional", "--hours", "2.0"],
+        )
+        assert res2.exit_code == 0
+        assert "Added work product" in res2.output
+        assert "custom-migration-support" in res2.output
+        assert "(2.0 hrs)" in res2.output
+

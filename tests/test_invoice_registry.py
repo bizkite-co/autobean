@@ -8,6 +8,7 @@ from click.testing import CliRunner
 from src.cli.invoices import invoice
 from src.cli.tui import AutobeanApp
 from src.invoice.client_store import TomlClientDirectory
+from src.invoice.clients import AddedWorkItem, WorkDisposition, add_added_work
 from src.invoice.registry import (
     USV_DELIMITER,
     InvoiceRegistryEntry,
@@ -199,3 +200,61 @@ def test_tui_app_instantiation() -> None:
     app = AutobeanApp()
     assert app.TITLE == "autobean"
     assert isinstance(app.invoice_manager, InvoiceManager)
+
+
+def test_create_new_invoice_auto_advances_period_and_sets_service_period(tmp_path: Path) -> None:
+    client_dir = tmp_path / "acme"
+    client_dir.mkdir(parents=True)
+    (client_dir / "config.toml").write_text(
+        TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8").replace("higginbotham", "acme"),
+        encoding="utf-8",
+    )
+
+    # First invoice: 2026-10
+    create_new_invoice("acme", period="2026-10", clients_root=tmp_path)
+
+    # Next invoice without period: should advance automatically to 2026-11
+    path2, entry2 = create_new_invoice("acme", clients_root=tmp_path)
+    assert entry2.period == "2026-11"
+    content = path2.read_text(encoding="utf-8")
+    assert 'service_period = "November 2026"' in content
+    assert 'service_start = 2026-11-01' in content
+    assert 'service_end = 2026-11-30' in content
+    assert 'payment_terms = "Due on date specified"' in content
+
+
+def test_add_added_work_and_saving_to_pending(tmp_path: Path) -> None:
+    client_dir = tmp_path / "acme"
+    client_dir.mkdir(parents=True)
+    (client_dir / "config.toml").write_text(
+        TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8").replace("higginbotham", "acme"),
+        encoding="utf-8",
+    )
+
+    create_new_invoice("acme", period="2026-11", clients_root=tmp_path)
+    directory = TomlClientDirectory(tmp_path)
+    record = directory.load("acme")
+
+    item = AddedWorkItem(
+        id="botnet-mitigation",
+        title="Mitigate and resolve minor botnet incident",
+        disposition=WorkDisposition.retainer,
+    )
+    updated = add_added_work(record, item)
+    assert len(updated.added) == 1
+    assert updated.added[0].id == "botnet-mitigation"
+
+    with pytest.raises(ValueError, match="already exists"):
+        add_added_work(updated, item)
+
+    saved_path = directory.save(updated)
+    assert (tmp_path / "acme" / "invoices" / "pending" / "2026-11.toml").is_file()
+    saved_content = (tmp_path / "acme" / "invoices" / "pending" / "2026-11.toml").read_text(encoding="utf-8")
+    assert 'id = "botnet-mitigation"' in saved_content
+    assert 'title = "Mitigate and resolve minor botnet incident"' in saved_content
+    assert 'disposition = "retainer"' in saved_content
+
+    # Verify reloaded
+    reloaded = directory.load("acme")
+    assert any(w.id == "botnet-mitigation" for w in reloaded.added)
+

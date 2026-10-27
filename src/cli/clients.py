@@ -231,5 +231,61 @@ def classify(company_id: str) -> None:
     _print_record(updated)
 
 
+@client.command("add-work")
+@click.argument("company_id")
+@click.argument("title", required=False)
+@click.option("--title", "-t", "opt_title", default=None, help="Description/title of the work performed.")
+@click.option(
+    "--disposition",
+    "-d",
+    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    default="retainer",
+    show_default=True,
+    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+)
+@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
+def client_add_work(
+    company_id: str,
+    title: str | None,
+    opt_title: str | None,
+    disposition: str,
+    hours: str | None,
+    item_id: str | None,
+) -> None:
+    """Add a work product or extra task to a client's pending invoice."""
+    from src.cli.invoices import handle_add_work
+
+    handle_add_work(company_id, title, opt_title, disposition, hours, item_id)
+
+
+@client.command("workproduct")
+@click.argument("company_id")
+@click.argument("title", required=False)
+@click.option("--title", "-t", "opt_title", default=None, help="Description/title of the work performed.")
+@click.option(
+    "--disposition",
+    "-d",
+    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    default="retainer",
+    show_default=True,
+    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+)
+@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
+def client_workproduct(
+    company_id: str,
+    title: str | None,
+    opt_title: str | None,
+    disposition: str,
+    hours: str | None,
+    item_id: str | None,
+) -> None:
+    """Alias for add-work: record a work product on a client's pending invoice."""
+    from src.cli.invoices import handle_add_work
+
+    handle_add_work(company_id, title, opt_title, disposition, hours, item_id)
+
+
 from src.cli.invoices import invoice as invoice_group
 client.add_command(invoice_group)
