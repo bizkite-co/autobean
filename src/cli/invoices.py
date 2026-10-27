@@ -12,10 +12,13 @@ from rich.table import Table
 from rich.text import Text
 
 from src.cli.console import console
+from src.invoice.client_store import _unique_slug
+from src.invoice.clients import AddedWorkItem, WorkDisposition, add_added_work
 from src.invoice.journal import (
     format_invoice_issued_beancount,
     format_invoice_paid_beancount,
 )
+from src.invoice.registry import get_client_invoices_dir
 from src.invoice.reports import generate_invoice_summary
 from src.invoice.service import DefaultInvoiceManager
 
@@ -27,13 +30,15 @@ def invoice() -> None:
 
 @invoice.command("new")
 @click.argument("company_id")
-@click.option("--period", default=None, help="Billing period YYYY-MM (e.g. 2026-11).")
+@click.option("--period", default=None, help="Billing period YYYY-MM (e.g. 2026-11). Defaults to next unbilled month.")
+@click.option("--service-period", "--coverage", default=None, help="Coverage / service period (e.g. 'November 2026').")
 @click.option("--date", "issue_date", default=None, help="Issue date YYYY-MM-DD. Defaults to today.")
 @click.option("--due-date", default=None, help="Due date YYYY-MM-DD. Defaults to date + net_days.")
 @click.option("--id", "invoice_id", default=None, help="Explicit invoice ID. Defaults to next sequential ID.")
 def invoice_new(
     company_id: str,
     period: str | None,
+    service_period: str | None,
     issue_date: str | None,
     due_date: str | None,
     invoice_id: str | None,
@@ -50,6 +55,7 @@ def invoice_new(
             invoice_id=invoice_id,
             issue_date=parsed_date,
             due_date=parsed_due_date,
+            service_period=service_period,
         )
     except (FileNotFoundError, ValueError, FileExistsError) as exc:
         console.print(str(exc), style="error")
@@ -62,6 +68,138 @@ def invoice_new(
     console.print(
         f"  Issue Date: {entry.issue_date} | Due Date: {entry.due_date} | Base Amount: ${entry.amount:,.2f}"
     )
+
+
+def handle_add_work(
+    company_id: str,
+    title: str | None,
+    opt_title: str | None,
+    disposition: str,
+    hours: str | None,
+    item_id: str | None,
+) -> None:
+    resolved_title = (opt_title or title or "").strip()
+    if not resolved_title:
+        resolved_title = str(click.prompt("Work product description")).strip()
+        if not resolved_title:
+            console.print("Work product title cannot be empty.", style="error")
+            raise SystemExit(1)
+
+    disp: WorkDisposition | None = None
+    if disposition.lower() == "retainer":
+        disp = WorkDisposition.retainer
+    elif disposition.lower() == "additional":
+        disp = WorkDisposition.additional
+
+    parsed_hours: Decimal | None = None
+    if hours:
+        try:
+            parsed_hours = Decimal(hours)
+        except Exception:
+            console.print(f"Invalid hours: {hours}", style="error")
+            raise SystemExit(1)
+
+    if disp == WorkDisposition.additional and parsed_hours is None:
+        console.print("Additional work requires --hours.", style="error")
+        raise SystemExit(1)
+
+    manager = DefaultInvoiceManager()
+    directory = manager.client_dir
+    try:
+        record = directory.load(company_id)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(str(exc), style="error")
+        raise SystemExit(1)
+
+    # Check if a pending invoice exists. If not, auto-create one
+    invoices_dir = get_client_invoices_dir(company_id)
+    pending_dir = invoices_dir / "pending"
+    if not pending_dir.is_dir() or not any(pending_dir.glob("*.toml")):
+        console.print(
+            f"No pending invoice found for [info]{company_id}[/]. Creating next cycle invoice...",
+            style="dim",
+        )
+        _, entry = manager.create_invoice(company_id)
+        console.print(
+            f"Created pending invoice [bold]#{entry.invoice_id}[/] for [info]{company_id}[/] ({entry.period})"
+        )
+        record = directory.load(company_id)
+
+    slug = item_id.strip() if item_id else _unique_slug(resolved_title, [w.id for w in record.added])
+    work_item = AddedWorkItem(
+        id=slug,
+        title=resolved_title,
+        disposition=disp,
+        hours=parsed_hours,
+    )
+
+    try:
+        updated = add_added_work(record, work_item)
+    except ValueError as exc:
+        console.print(str(exc), style="error")
+        raise SystemExit(1)
+
+    path = directory.save(updated)
+    disp_label = disp.value if disp else "unclassified"
+    hours_label = f" ({parsed_hours} hrs)" if parsed_hours is not None else ""
+    console.print(
+        f"Added work product [bold]{work_item.id}[/] to [info]{company_id}[/] "
+        f"([[success]{disp_label}[/]]{hours_label}): [dim]{work_item.title}[/]"
+    )
+    console.print(f"Saved to [dim]{path}[/]")
+
+
+@invoice.command("add-work")
+@click.argument("company_id")
+@click.argument("title", required=False)
+@click.option("--title", "-t", "opt_title", default=None, help="Description/title of the work performed.")
+@click.option(
+    "--disposition",
+    "-d",
+    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    default="retainer",
+    show_default=True,
+    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+)
+@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
+def invoice_add_work(
+    company_id: str,
+    title: str | None,
+    opt_title: str | None,
+    disposition: str,
+    hours: str | None,
+    item_id: str | None,
+) -> None:
+    """Add a work product or extra task to a client's pending invoice."""
+    handle_add_work(company_id, title, opt_title, disposition, hours, item_id)
+
+
+@invoice.command("workproduct")
+@click.argument("company_id")
+@click.argument("title", required=False)
+@click.option("--title", "-t", "opt_title", default=None, help="Description/title of the work performed.")
+@click.option(
+    "--disposition",
+    "-d",
+    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    default="retainer",
+    show_default=True,
+    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+)
+@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
+def invoice_workproduct(
+    company_id: str,
+    title: str | None,
+    opt_title: str | None,
+    disposition: str,
+    hours: str | None,
+    item_id: str | None,
+) -> None:
+    """Alias for add-work: record a work product on a client's pending invoice."""
+    handle_add_work(company_id, title, opt_title, disposition, hours, item_id)
+
 
 
 @invoice.command("list")

@@ -6,7 +6,9 @@ stations pattern language, accompanied by Frictionless datapackage.json.
 
 from __future__ import annotations
 
+import calendar
 import json
+import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -244,6 +246,10 @@ def create_new_invoice(
     invoice_id: str | None = None,
     issue_date: date | None = None,
     due_date: date | None = None,
+    service_period: str | None = None,
+    service_start: date | None = None,
+    service_end: date | None = None,
+    payment_terms: str | None = None,
     clients_root: Path | None = None,
 ) -> tuple[Path, InvoiceRegistryEntry]:
     """Create a new pending invoice file and record it in the client's USV registry."""
@@ -259,17 +265,25 @@ def create_new_invoice(
     pending_dir.mkdir(parents=True, exist_ok=True)
     ensure_datapackage(invoices_dir, name=f"{company_id}-invoices")
 
-    # Determine period
+    # Determine period: check existing entries in registry & pending dir
     chosen_period = period
     if not chosen_period:
-        default_period = today.strftime("%Y-%m")
-        if (pending_dir / f"{default_period}.toml").is_file():
-            # If current month already exists in pending, advance to next month
-            year = today.year + (today.month // 12)
-            month = 1 if today.month == 12 else today.month + 1
-            chosen_period = f"{year:04d}-{month:02d}"
+        existing_entries = get_client_invoices(company_id, root)
+        existing_periods: list[str] = [e.period for e in existing_entries if e.period]
+        if pending_dir.is_dir():
+            for p_file in pending_dir.glob("*.toml"):
+                if p_file.stem not in existing_periods:
+                    existing_periods.append(p_file.stem)
+
+        sorted_periods = sorted(p for p in existing_periods if re.match(r"^\d{4}-\d{2}$", p))
+        if sorted_periods:
+            latest = sorted_periods[-1]
+            y, m = int(latest[:4]), int(latest[5:7])
+            next_m = 1 if m == 12 else m + 1
+            next_y = y + 1 if m == 12 else y
+            chosen_period = f"{next_y:04d}-{next_m:02d}"
         else:
-            chosen_period = default_period
+            chosen_period = today.strftime("%Y-%m")
 
     pending_file = pending_dir / f"{chosen_period}.toml"
     if pending_file.is_file():
@@ -279,8 +293,23 @@ def create_new_invoice(
     chosen_id = invoice_id or get_next_invoice_id(root)
 
     # Determine due date
-    net_days = getattr(record.agreement, "net_days", 30) or 30
+    net_days = getattr(record.agreement, "net_days", 0)
     chosen_due_date = due_date or (today + timedelta(days=net_days))
+
+    # Determine terms and coverage / service period
+    chosen_terms = payment_terms or getattr(record.agreement, "payment_terms", "Due on date specified")
+    chosen_service_period = service_period
+    chosen_service_start = service_start
+    chosen_service_end = service_end
+
+    if not chosen_service_period and re.match(r"^\d{4}-\d{2}$", chosen_period):
+        p_year, p_month = int(chosen_period[:4]), int(chosen_period[5:7])
+        chosen_service_period = f"{calendar.month_name[p_month]} {p_year}"
+        if not chosen_service_start:
+            chosen_service_start = date(p_year, p_month, 1)
+        if not chosen_service_end:
+            last_day = calendar.monthrange(p_year, p_month)[1]
+            chosen_service_end = date(p_year, p_month, last_day)
 
     # Base retainer amount
     amount = record.agreement.fee
@@ -296,6 +325,17 @@ def create_new_invoice(
         f"date = {today.isoformat()}",
         f"due_date = {chosen_due_date.isoformat()}",
         f'period = "{chosen_period}"',
+    ]
+    if chosen_terms:
+        toml_lines.append(f'payment_terms = "{chosen_terms}"')
+    if chosen_service_period:
+        toml_lines.append(f'service_period = "{chosen_service_period}"')
+    if chosen_service_start:
+        toml_lines.append(f"service_start = {chosen_service_start.isoformat()}")
+    if chosen_service_end:
+        toml_lines.append(f"service_end = {chosen_service_end.isoformat()}")
+
+    toml_lines.extend([
         "",
         "# Work outside regular retainer scope (unclassified until `ab client classify`)",
         "# [[added]]",
@@ -310,7 +350,7 @@ def create_new_invoice(
         '# tax = "9.50"',
         '# shipping = "0.00"',
         "",
-    ]
+    ])
     pending_file.write_text("\n".join(toml_lines), encoding="utf-8")
 
     entry = InvoiceRegistryEntry(

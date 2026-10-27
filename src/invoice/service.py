@@ -48,6 +48,10 @@ class InvoiceManager(Protocol):
         invoice_id: str | None = None,
         issue_date: dt.date | None = None,
         due_date: dt.date | None = None,
+        service_period: str | None = None,
+        service_start: dt.date | None = None,
+        service_end: dt.date | None = None,
+        payment_terms: str | None = None,
     ) -> tuple[Path, InvoiceRegistryEntry]:
         """Create a new pending invoice and register it."""
         ...
@@ -110,6 +114,10 @@ class DefaultInvoiceManager:
         invoice_id: str | None = None,
         issue_date: dt.date | None = None,
         due_date: dt.date | None = None,
+        service_period: str | None = None,
+        service_start: dt.date | None = None,
+        service_end: dt.date | None = None,
+        payment_terms: str | None = None,
     ) -> tuple[Path, InvoiceRegistryEntry]:
         return create_new_invoice(
             company_id=company_id,
@@ -117,6 +125,10 @@ class DefaultInvoiceManager:
             invoice_id=invoice_id,
             issue_date=issue_date,
             due_date=due_date,
+            service_period=service_period,
+            service_start=service_start,
+            service_end=service_end,
+            payment_terms=payment_terms,
             clients_root=self.clients_root,
         )
 

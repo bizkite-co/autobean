@@ -140,16 +140,52 @@ class TomlClientDirectory:
         if config_path.is_file():
             config_record = record.model_copy(update={"added": [], "reimbursements": []})
             config_path.write_text(render_client_toml(config_record), encoding="utf-8")
-            if record.added or record.reimbursements:
-                pending_dir = self.root / slug / "pending"
+            if record.added or record.reimbursements or record.invoice:
+                pending_dir = self.root / slug / "invoices" / "pending"
+                if not pending_dir.is_dir():
+                    pending_dir = self.root / slug / "pending"
                 pending_dir.mkdir(parents=True, exist_ok=True)
-                p_path = pending_dir / "current.toml"
-                p_lines = []
+
+                period = record.invoice and record.invoice.period
+                if not period:
+                    existing = sorted(pending_dir.glob("*.toml"))
+                    period = existing[-1].stem if existing else "current"
+
+                p_path = pending_dir / f"{period}.toml"
+                schema_directive = (
+                    "#:schema ../../invoice.schema.json"
+                    if "invoices" in pending_dir.parts
+                    else "#:schema ./client.schema.json"
+                )
+                p_lines = [schema_directive]
+
+                if record.invoice:
+                    p_lines.extend(["", "[invoice]"])
+                    if record.invoice.id:
+                        p_lines.append(_field("id", record.invoice.id))
+                    if record.invoice.date:
+                        p_lines.append(f"date = {record.invoice.date.isoformat()}")
+                    if record.invoice.due_date:
+                        p_lines.append(f"due_date = {record.invoice.due_date.isoformat()}")
+                    if record.invoice.period:
+                        p_lines.append(_field("period", record.invoice.period))
+                    if record.invoice.payment_terms:
+                        p_lines.append(_field("payment_terms", record.invoice.payment_terms))
+                    if record.invoice.service_period:
+                        p_lines.append(_field("service_period", record.invoice.service_period))
+                    if record.invoice.service_start:
+                        p_lines.append(f"service_start = {record.invoice.service_start.isoformat()}")
+                    if record.invoice.service_end:
+                        p_lines.append(f"service_end = {record.invoice.service_end.isoformat()}")
+                    if record.invoice.notes:
+                        p_lines.append(_field("notes", record.invoice.notes))
+
                 for w in record.added:
                     p_lines.extend(["", *_added_lines(w)])
                 for c in record.reimbursements:
                     p_lines.extend(["", *_reimbursement_lines(c)])
                 p_path.write_text("\n".join(p_lines).strip() + "\n", encoding="utf-8")
+                return p_path
             return config_path
         path = self.path_for(record.company.id)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -512,3 +548,8 @@ def _unique_slug(text: str, taken: list[str]) -> str:
         slug = f"{base}-{suffix}"
         suffix += 1
     return slug
+
+
+unique_slug = _unique_slug
+slug_or_blank = _slug_or_blank
+
