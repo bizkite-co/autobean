@@ -216,7 +216,11 @@ def test_create_new_invoice_auto_advances_period_and_sets_service_period(tmp_pat
     # Next invoice without period: should advance automatically to 2026-11
     path2, entry2 = create_new_invoice("acme", clients_root=tmp_path)
     assert entry2.period == "2026-11"
+    assert entry2.issue_date == date(2026, 11, 15)
+    assert entry2.due_date == date(2026, 12, 1)
     content = path2.read_text(encoding="utf-8")
+    assert "date = 2026-11-15" in content
+    assert "due_date = 2026-12-01" in content
     assert 'service_period = "November 2026"' in content
     assert 'service_start = 2026-11-01' in content
     assert 'service_end = 2026-11-30' in content

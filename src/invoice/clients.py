@@ -181,6 +181,8 @@ class Agreement(BaseModel):
     additional_hourly_rate: Decimal = Field(gt=0)
     payment_terms: str = "Due on date specified"
     net_days: int = 0
+    send_day: int | None = None
+    due_day: int | None = None
     payment_methods: list[str] = Field(default_factory=list)
     included_services: list[IncludedService]
     regular_work: list[RegularWorkItem] = Field(default_factory=list)
