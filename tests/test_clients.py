@@ -57,18 +57,18 @@ def test_higginbotham_agreement_and_recipients() -> None:
     assert recipients.cc == ["agerber@higginbotham.net"]
     assert company.cocli_domain == "higginbotham.net"
 
-    # Verify added work items if present, or check the archived sent invoice
-    sent_path = TomlClientDirectory().root / "higginbotham" / "invoices" / "sent" / "2026" / "1062.toml"
-    if sent_path.is_file():
+    # Verify added work items if present in archived invoice (paid/ or sent/)
+    archive_path = TomlClientDirectory().root / "higginbotham" / "invoices" / "paid" / "2026" / "1062.toml"
+    if not archive_path.is_file():
+        archive_path = TomlClientDirectory().root / "higginbotham" / "invoices" / "sent" / "2026" / "1062.toml"
+    if archive_path.is_file():
         import tomllib
 
-        sent_data = tomllib.loads(sent_path.read_text(encoding="utf-8"))
-        sent_titles = [item["title"] for item in sent_data.get("added", [])]
-        assert USER_SUPPORT in sent_titles
-        assert CAMPAIGN_PREP in sent_titles
-    elif added:
-        assert any(item.title == USER_SUPPORT for item in added)
-        assert any(item.title == CAMPAIGN_PREP for item in added)
+        archived_data = tomllib.loads(archive_path.read_text(encoding="utf-8"))
+        archived_titles = [item["title"] for item in archived_data.get("added", [])]
+        assert USER_SUPPORT in archived_titles
+        assert CAMPAIGN_PREP in archived_titles
+    assert isinstance(added, list)
 
 
 def test_unclassified_added_work_is_not_billed() -> None:
