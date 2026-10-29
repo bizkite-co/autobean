@@ -442,14 +442,17 @@ def invoice_mark_sent(company_id: str, invoice_id: str, pdf_file: str | None) ->
 @invoice.command("mark-paid")
 @click.argument("company_id")
 @click.argument("invoice_id")
-def invoice_mark_paid(company_id: str, invoice_id: str) -> None:
+@click.option("--date", "paid_date", default=None, help="Payment receipt date YYYY-MM-DD. Defaults to today.")
+def invoice_mark_paid(company_id: str, invoice_id: str, paid_date: str | None) -> None:
     """Move an invoice from sent/ to paid/ and update its status in the registry."""
+    parsed_date = date.fromisoformat(paid_date) if paid_date else None
     service = DefaultInvoiceManager()
     try:
-        path = service.mark_paid(company_id, invoice_id)
+        path = service.mark_paid(company_id, invoice_id, paid_date=parsed_date)
     except (FileNotFoundError, ValueError) as exc:
         console.print(str(exc), style="error")
         raise SystemExit(1) from exc
 
-    console.print(f"Marked invoice [bold]#{invoice_id}[/] as [green]paid[/] for [info]{company_id}[/]")
+    p_str = f" on {parsed_date}" if parsed_date else ""
+    console.print(f"Marked invoice [bold]#{invoice_id}[/] as [green]paid[/]{p_str} for [info]{company_id}[/]")
     console.print(f"  Moved to: [dim]{path}[/]")
