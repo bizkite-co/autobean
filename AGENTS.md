@@ -54,6 +54,8 @@ Phase 0-3 (tooling, domain models, Plaid sync, CSV import) is complete. Phase 4 
 
 **Architecture**: All data flows through Pydantic domain models (`src/models/`). Sources/targets implement Protocol interfaces from `src/adapters/protocols.py`. Transforms between layers are pure functions.
 
+**Guardrail — Core API Separation**: Neither the CLI (`src/cli/`) nor the TUI (`src/cli/tui.py`) may hold business or domain logic. All workflow orchestration, state transitions, ledger mutations, reports, and sync operations must live in core API services (e.g. `src/invoice/service.py`, `src/orchestrator/`) behind Protocols. Both the Click CLI and Textual TUI are strictly thin presentation layers invoking those shared APIs.
+
 ## CDK
 
 - `cdk.json` sets `"app": "python3 app.py"`.
