@@ -68,3 +68,14 @@ Phase 0-3 (tooling, domain models, Plaid sync, CSV import) is complete. Phase 4 
 - `ledger/config.py` is the `bean-extract` import config (empty; Phase 3 — primary workflow is via `abean import`).
 - `bean-extract config.py <csv>` is the manual import workflow.
 - Accounts use Beancount-style `Assets:Bank:Checking`, `Expenses:Food:Dining`, etc.
+
+<!-- verkit:agent-guide -->
+## verkit conventions
+
+This project depends on `verkit`. Before touching TUI, theme, style, or
+dev-setup code, run `verkit conventions` (or read `verkit/agent_guide.md` in
+the installed package). Key rules: vim-style navigation via
+`verkit.keys.VIM_BINDINGS`, shared theme via `verkit.theme`, no borders (color
+and formatting instead), no buttons (keyboard-driven `BINDINGS` + `Footer`
+instead), and local verkit dev override through `mise` only (never in
+`pyproject.toml`).

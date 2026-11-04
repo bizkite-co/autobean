@@ -67,6 +67,45 @@ def test_tui_command_palette_ctrl_p() -> None:
     asyncio.run(run())
 
 
+def test_tui_is_text_based_and_keyboard_driven() -> None:
+    from textual.widgets import Button, TabbedContent
+    from src.cli.tui import VimDataTable
+
+    async def run() -> None:
+        app = AutobeanApp()
+        async with app.run_test() as pilot:
+            # 1. No buttons in the UI
+            assert len(app.query(Button)) == 0
+
+            # 2. Number keys switch tabs
+            tabs = app.query_one(TabbedContent)
+            assert tabs.active == "tab-invoices"
+            await pilot.press("2")
+            assert tabs.active == "tab-clients"
+            await pilot.press("3")
+            assert tabs.active == "tab-overview"
+            await pilot.press("1")
+            assert tabs.active == "tab-invoices"
+
+            # 3. Vim navigation works on VimDataTable
+            inv_table = app.query_one("#invoices-table", VimDataTable)
+            assert inv_table.has_focus
+            if inv_table.row_count > 1:
+                initial_row = inv_table.cursor_row
+                await pilot.press("j")
+                assert inv_table.cursor_row == initial_row + 1
+                await pilot.press("k")
+                assert inv_table.cursor_row == initial_row
+                await pilot.press("G")
+                assert inv_table.cursor_row == inv_table.row_count - 1
+                await pilot.press("g")
+                assert inv_table.cursor_row == 0
+
+            await pilot.press("q")
+
+    asyncio.run(run())
+
+
 def test_send_test_with_stripe_option() -> None:
     runner = CliRunner()
     with (
