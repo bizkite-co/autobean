@@ -5,11 +5,14 @@ Modularized on top of the InvoiceManager Protocol.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any, Callable, Iterator
+
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.command import CommandPalette, Hit, Hits, Provider
 from textual.containers import Container, Horizontal, Vertical
 from textual.coordinate import Coordinate
 from textual.widgets import Button, DataTable, Footer, Header, Label, Static, TabPane, TabbedContent
@@ -44,11 +47,40 @@ def command_table() -> Table:
     return table
 
 
+class AutobeanCommandProvider(Provider):
+    """Command palette provider for Autobean actions."""
+
+    async def search(self, query: str) -> Hits:
+        app = self.app
+        if not isinstance(app, AutobeanApp):
+            return
+        matcher = self.matcher(query)
+
+        commands: list[tuple[str, Callable[[], Any], str]] = [
+            ("Refresh Invoices & Clients", app.action_refresh_all, "Reload invoices, client records, and summaries"),
+            ("Mark Selected Invoice as Paid", app.action_mark_paid, "Transition selected invoice to paid/ and record payment"),
+            ("Mark Selected Invoice as Sent", app.action_mark_sent, "Transition selected invoice to sent/ and archive PDF"),
+            ("Process Due Invoices", app.action_process_due, "Send all pending invoices whose issue date is due"),
+            ("Send Test Invoice", app.action_send_test, "Dispatch test email for selected invoice to test recipient"),
+            ("Switch to Invoices Tab", lambda: app.action_switch_tab("tab-invoices"), "Switch view to the Invoices table"),
+            ("Switch to Clients Tab", lambda: app.action_switch_tab("tab-clients"), "Switch view to the Clients table"),
+            ("Switch to Overview & Config Tab", lambda: app.action_switch_tab("tab-overview"), "Switch view to Overview and CLI reference"),
+            ("Quit Autobean", app.action_quit, "Exit the terminal UI"),
+        ]
+
+        for name, callback, help_text in commands:
+            score = matcher.match(name)
+            if score > 0:
+                yield Hit(score, matcher.highlight(name), callback, help=help_text)
+
+
 class AutobeanApp(App[None]):
     """Interactive Textual UI for Autobean."""
 
     TITLE = "autobean"
+    COMMANDS = App.COMMANDS | {AutobeanCommandProvider}
     BINDINGS = [
+        Binding("ctrl+p", "command_palette", "Command Palette", show=True),
         Binding("q", "quit", "Quit", show=True),
         Binding("r", "refresh_all", "Refresh", show=True),
         Binding("p", "mark_paid", "Mark Paid", show=True),
@@ -226,6 +258,10 @@ class AutobeanApp(App[None]):
             return None
         row_key = inv_table.coordinate_to_cell_key(Coordinate(inv_table.cursor_row, 0)).row_key
         return str(row_key.value) if row_key else None
+
+    def action_switch_tab(self, tab_id: str) -> None:
+        tabs = self.query_one(TabbedContent)
+        tabs.active = tab_id
 
     def action_refresh_all(self) -> None:
         self.refresh_all()

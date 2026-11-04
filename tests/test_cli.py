@@ -52,6 +52,21 @@ def test_tui_shows_commands_and_from_address() -> None:
     asyncio.run(run())
 
 
+def test_tui_command_palette_ctrl_p() -> None:
+    from textual.command import CommandPalette
+
+    async def run() -> None:
+        app = AutobeanApp()
+        async with app.run_test() as pilot:
+            await pilot.press("ctrl+p")
+            await pilot.pause()
+            assert isinstance(app.screen, CommandPalette)
+            await pilot.press("escape")
+            await pilot.press("q")
+
+    asyncio.run(run())
+
+
 def test_send_test_with_stripe_option() -> None:
     runner = CliRunner()
     with (
