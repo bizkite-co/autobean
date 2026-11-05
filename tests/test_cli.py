@@ -79,27 +79,42 @@ def test_tui_is_text_based_and_keyboard_driven() -> None:
 
             # 2. Number keys switch tabs
             tabs = app.query_one(TabbedContent)
-            assert tabs.active == "tab-invoices"
+            assert tabs.active == "tab-ledger"
             await pilot.press("2")
-            assert tabs.active == "tab-clients"
+            assert tabs.active == "tab-invoices"
             await pilot.press("3")
+            assert tabs.active == "tab-clients"
+            await pilot.press("4")
             assert tabs.active == "tab-overview"
             await pilot.press("1")
-            assert tabs.active == "tab-invoices"
+            assert tabs.active == "tab-ledger"
 
-            # 3. Vim navigation works on VimDataTable
-            inv_table = app.query_one("#invoices-table", VimDataTable)
-            assert inv_table.has_focus
-            if inv_table.row_count > 1:
-                initial_row = inv_table.cursor_row
+            # 3. Vim navigation works on VimDataTable in Ledger tab
+            leg_table = app.query_one("#ledger-table", VimDataTable)
+            assert leg_table.has_focus
+            if leg_table.row_count > 1:
+                initial_row = leg_table.cursor_row
                 await pilot.press("j")
-                assert inv_table.cursor_row == initial_row + 1
+                assert leg_table.cursor_row == initial_row + 1
                 await pilot.press("k")
-                assert inv_table.cursor_row == initial_row
+                assert leg_table.cursor_row == initial_row
                 await pilot.press("G")
-                assert inv_table.cursor_row == inv_table.row_count - 1
+                assert leg_table.cursor_row == leg_table.row_count - 1
                 await pilot.press("g")
-                assert inv_table.cursor_row == 0
+                assert leg_table.cursor_row == 0
+
+            # 4. Detail inspection on Enter
+            detail_pane = app.query_one("#ledger-detail-pane", Static)
+            assert not detail_pane.has_class("visible")
+            await pilot.press("enter")
+            assert detail_pane.has_class("visible")
+            await pilot.press("enter")
+            assert not detail_pane.has_class("visible")
+
+            # 5. Filter input on /
+            await pilot.press("/")
+            filter_input = app.query_one("#ledger-filter")
+            assert filter_input.has_focus
 
             await pilot.press("q")
 
@@ -151,4 +166,16 @@ def test_cli_add_work_commands(tmp_path: Path) -> None:
         assert "Added work product" in res2.output
         assert "custom-migration-support" in res2.output
         assert "(2.0 hrs)" in res2.output
+
+
+def test_cli_ledger_commands() -> None:
+    runner = CliRunner()
+    res1 = runner.invoke(cli, ["ledger", "list"])
+    assert res1.exit_code == 0
+    assert "General Ledger" in res1.output
+
+    res2 = runner.invoke(cli, ["ledger", "balances"])
+    assert res2.exit_code == 0
+    assert "Account Balances" in res2.output
+
 

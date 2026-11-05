@@ -79,6 +79,7 @@ dependencies = [
     { name = "rich" },
     { name = "rich-click" },
     { name = "textual" },
+    { name = "verkit" },
     { name = "weasyprint" },
 ]
 
@@ -111,6 +112,7 @@ requires-dist = [
     { name = "rich-click", specifier = ">=1.7" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "textual", specifier = ">=8.2.8" },
+    { name = "verkit" },
     { name = "weasyprint", specifier = ">=62" },
 ]
 provides-extras = ["dev"]
@@ -1519,6 +1521,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/53/0c/06f8b233b8fd13b9e5ee11424ef85419ba0d8ba0b3138bf360be2ff56953/urllib3-2.7.0.tar.gz", hash = "sha256:231e0ec3b63ceb14667c67be60f2f2c40a518cb38b03af60abc813da26505f4c", size = 433602, upload-time = "2026-05-07T16:13:18.596Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7f/3e/5db95bcf282c52709639744ca2a8b149baccf648e39c8cc87553df9eae0c/urllib3-2.7.0-py3-none-any.whl", hash = "sha256:9fb4c81ebbb1ce9531cce37674bbc6f1360472bc18ca9a553ede278ef7276897", size = 131087, upload-time = "2026-05-07T16:13:17.151Z" },
+]
+
+[[package]]
+name = "verkit"
+version = "0.3.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "rich" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5d/a0/438b941ddfecebbfa35faf5572112d0a10b73fa83a47b0f3d11a716592e6/verkit-0.3.2.tar.gz", hash = "sha256:abd7edd55dc118464f4f769191d0d0cd71415b89d92184d70f1611aaa06bf828", size = 28225, upload-time = "2026-11-04T19:07:15.012Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5f/29/8cc7968f58f14d4e15ac62bcd7a64de8b591b0c78570d83a8501fecd3a0f/verkit-0.3.2-py3-none-any.whl", hash = "sha256:cceec7f079886714a9d5e00796ce5c8f50238d18e2813a119063cef03ecdf7be", size = 18273, upload-time = "2026-11-04T19:07:13.659Z" },
 ]
 
 [[package]]

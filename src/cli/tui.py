@@ -1,6 +1,6 @@
 """Textual terminal UI for Autobean.
 
-Modularized on top of the InvoiceManager Protocol, following verkit conventions:
+Modularized on top of the LedgerService and InvoiceManager Protocols, following verkit conventions:
 - vim-style navigation (verkit.keys.VIM_BINDINGS)
 - shared theme (verkit.theme.DEFAULT)
 - keyboard-driven keymaps, no buttons
@@ -18,16 +18,22 @@ from textual.binding import Binding
 from textual.command import CommandPalette, Hit, Hits, Provider
 from textual.containers import Container, Vertical
 from textual.coordinate import Coordinate
-from textual.widgets import DataTable, Footer, Header, Label, Static, TabPane, TabbedContent
+from textual.events import Key
+from textual.widgets import DataTable, Footer, Header, Input, Label, Static, TabPane, TabbedContent
 from verkit.keys import VIM_BINDINGS
 from verkit.theme import DEFAULT as theme
 
+from src.cli.ledger import _format_transaction_accounts, _format_transaction_amount
 from src.invoice.client_store import TomlClientDirectory
 from src.invoice.reports import generate_invoice_summary
 from src.invoice.service import DefaultInvoiceManager, InvoiceManager
 from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_MAIL_TRANSPORT, INVOICE_TEST_TO_EMAIL
+from src.ledger.service import DefaultLedgerService, LedgerFilter, LedgerService
+from src.models.transaction import Transaction
 
 COMMANDS = (
+    ("ledger", "View transactions and query history"),
+    ("ledger balances", "Show account balances across the ledger"),
     ("plaid", "Sync transactions from Plaid"),
     ("import", "Import a Chase or Amex CSV"),
     ("run", "Sync Plaid and import inbox CSVs"),
@@ -82,7 +88,10 @@ class AutobeanCommandProvider(Provider):
         matcher = self.matcher(query)
 
         commands: list[tuple[str, Callable[[], Any], str]] = [
-            ("Refresh Invoices & Clients", app.action_refresh_all, "Reload invoices, client records, and summaries"),
+            ("Switch to Ledger Tab", lambda: app.action_switch_tab("tab-ledger"), "Switch view to General Ledger transactions"),
+            ("Filter Ledger Transactions", app.action_focus_filter, "Focus the filter input in the Ledger tab"),
+            ("Toggle Transaction Postings", app.action_inspect_transaction, "Show multi-leg double entry postings"),
+            ("Refresh All Data", app.action_refresh_all, "Reload ledger transactions, invoices, and clients"),
             ("Mark Selected Invoice as Paid", app.action_mark_paid, "Transition selected invoice to paid/ and record payment"),
             ("Mark Selected Invoice as Sent", app.action_mark_sent, "Transition selected invoice to sent/ and archive PDF"),
             ("Process Due Invoices", app.action_process_due, "Send all pending invoices whose issue date is due"),
@@ -109,9 +118,12 @@ class AutobeanApp(App[None]):
     COMMANDS = App.COMMANDS | {AutobeanCommandProvider}
     BINDINGS = [
         *VIM_BINDINGS,
-        Binding("1", "tab_invoices", "Invoices", show=True),
-        Binding("2", "tab_clients", "Clients", show=True),
-        Binding("3", "tab_overview", "Overview", show=True),
+        Binding("1", "tab_ledger", "Ledger", show=True),
+        Binding("2", "tab_invoices", "Invoices", show=True),
+        Binding("3", "tab_clients", "Clients", show=True),
+        Binding("4", "tab_overview", "Overview", show=True),
+        Binding("/", "focus_filter", "Filter", show=True),
+        Binding("enter", "inspect_transaction", "Inspect", show=True),
         Binding("p", "mark_paid", "Mark Paid", show=True),
         Binding("s", "mark_sent", "Mark Sent", show=True),
         Binding("d", "process_due", "Process Due", show=True),
@@ -124,9 +136,30 @@ class AutobeanApp(App[None]):
     Screen {
         background: $surface;
     }
-    #invoices-table, #clients-table {
+    #ledger-table, #invoices-table, #clients-table {
         height: 1fr;
         margin: 0 0 1 0;
+    }
+    #ledger-filter {
+        margin: 0 0 1 0;
+        border: none;
+        background: $surface-lighten-1;
+    }
+    #ledger-status {
+        color: $accent;
+        padding: 0 1;
+        height: 1;
+    }
+    #ledger-detail-pane {
+        height: auto;
+        max-height: 12;
+        padding: 0 1;
+        margin-bottom: 1;
+        display: none;
+        background: $surface-darken-1;
+    }
+    #ledger-detail-pane.visible {
+        display: block;
     }
     #summary-banner {
         padding: 0 1;
@@ -143,22 +176,34 @@ class AutobeanApp(App[None]):
     }
     """
 
-    def __init__(self, invoice_manager: InvoiceManager | None = None) -> None:
+    def __init__(
+        self,
+        invoice_manager: InvoiceManager | None = None,
+        ledger_service: LedgerService | None = None,
+    ) -> None:
         super().__init__()
         self.invoice_manager: InvoiceManager = invoice_manager or DefaultInvoiceManager()
+        self.ledger_service: LedgerService = ledger_service or DefaultLedgerService()
         self.client_store = TomlClientDirectory()
+        self._ledger_transactions: list[Transaction] = []
 
     def compose(self) -> ComposeResult:
         yield Header()
         with TabbedContent(id="tabs"):
-            with TabPane("Invoices [1]", id="tab-invoices"):
+            with TabPane("Ledger [1]", id="tab-ledger"):
+                with Vertical():
+                    yield Input(placeholder="Type to filter transactions... (/ to focus, Esc or Enter to return)", id="ledger-filter")
+                    yield Label("", id="ledger-status")
+                    yield VimDataTable(id="ledger-table")
+                    yield Static("", id="ledger-detail-pane")
+            with TabPane("Invoices [2]", id="tab-invoices"):
                 with Vertical():
                     yield Static("", id="summary-banner")
                     yield Label("", id="status-label")
                     yield VimDataTable(id="invoices-table")
-            with TabPane("Clients [2]", id="tab-clients"):
+            with TabPane("Clients [3]", id="tab-clients"):
                 yield VimDataTable(id="clients-table")
-            with TabPane("Overview & Config [3]", id="tab-overview"):
+            with TabPane("Overview & Config [4]", id="tab-overview"):
                 with Container(id="overview-pane"):
                     yield Static(
                         Panel(
@@ -180,6 +225,16 @@ class AutobeanApp(App[None]):
         yield Footer()
 
     def on_mount(self) -> None:
+        leg_table = self.query_one("#ledger-table", VimDataTable)
+        leg_table.cursor_type = "row"
+        leg_table.add_columns(
+            "Date",
+            "Payee",
+            "Narration",
+            "Accounts",
+            "Amount",
+        )
+
         inv_table = self.query_one("#invoices-table", VimDataTable)
         inv_table.cursor_type = "row"
         inv_table.add_columns(
@@ -203,11 +258,52 @@ class AutobeanApp(App[None]):
         )
 
         self.refresh_all()
-        inv_table.focus()
+        leg_table.focus()
 
     def refresh_all(self) -> None:
+        self.refresh_ledger()
         self.refresh_invoices()
         self.refresh_clients()
+
+    def refresh_ledger(self, query: str | None = None) -> None:
+        leg_table = self.query_one("#ledger-table", VimDataTable)
+        leg_table.clear()
+        filter_spec = LedgerFilter(query=query) if query else None
+        self._ledger_transactions = self.ledger_service.get_transactions(filter_spec)
+
+        for idx, txn in enumerate(self._ledger_transactions):
+            leg_table.add_row(
+                txn.date.isoformat(),
+                txn.payee or "—",
+                txn.narration or "—",
+                Text(_format_transaction_accounts(txn), style="dim"),
+                _format_transaction_amount(txn),
+                key=str(idx),
+            )
+
+        status = self.query_one("#ledger-status", Label)
+        filter_msg = f" matching '{query}'" if query else ""
+        status.update(f"{len(self._ledger_transactions)} transaction(s){filter_msg}")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "ledger-filter":
+            self.refresh_ledger(query=event.value.strip() or None)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "ledger-filter":
+            self.query_one("#ledger-table", VimDataTable).focus()
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        if event.data_table.id == "ledger-table":
+            self.action_inspect_transaction()
+
+    def on_key(self, event: Key) -> None:
+        if event.key == "escape":
+            filter_input = self.query_one("#ledger-filter", Input)
+            if filter_input.has_focus:
+                self.query_one("#ledger-table", VimDataTable).focus()
+                event.prevent_default()
+                event.stop()
 
     def refresh_invoices(self) -> None:
         inv_table = self.query_one("#invoices-table", VimDataTable)
@@ -283,10 +379,15 @@ class AutobeanApp(App[None]):
     def action_switch_tab(self, tab_id: str) -> None:
         tabs = self.query_one(TabbedContent)
         tabs.active = tab_id
-        if tab_id == "tab-invoices":
+        if tab_id == "tab-ledger":
+            self.query_one("#ledger-table", VimDataTable).focus()
+        elif tab_id == "tab-invoices":
             self.query_one("#invoices-table", VimDataTable).focus()
         elif tab_id == "tab-clients":
             self.query_one("#clients-table", VimDataTable).focus()
+
+    def action_tab_ledger(self) -> None:
+        self.action_switch_tab("tab-ledger")
 
     def action_tab_invoices(self) -> None:
         self.action_switch_tab("tab-invoices")
@@ -296,6 +397,52 @@ class AutobeanApp(App[None]):
 
     def action_tab_overview(self) -> None:
         self.action_switch_tab("tab-overview")
+
+    def action_focus_filter(self) -> None:
+        self.action_switch_tab("tab-ledger")
+        self.query_one("#ledger-filter", Input).focus()
+
+    def action_inspect_transaction(self) -> None:
+        detail_pane = self.query_one("#ledger-detail-pane", Static)
+        leg_table = self.query_one("#ledger-table", VimDataTable)
+
+        # Toggle off if currently visible
+        if detail_pane.has_class("visible"):
+            detail_pane.remove_class("visible")
+            return
+
+        if not self._ledger_transactions or leg_table.cursor_row is None:
+            return
+
+        idx = leg_table.cursor_row
+        if 0 <= idx < len(self._ledger_transactions):
+            txn = self._ledger_transactions[idx]
+
+            table = Table(
+                title=f"Postings: {txn.date} {txn.payee} - {txn.narration}",
+                box=theme.table_box,
+                padding=theme.table_padding,
+                pad_edge=False,
+            )
+            table.add_column("Account", style="bold cyan")
+            table.add_column("Amount", justify="right")
+            table.add_column("Flag", style="dim")
+            table.add_column("Metadata", style="dim")
+
+            for p in txn.postings:
+                num = p.units.number
+                curr = p.units.currency
+                style = "bold green" if num > 0 else "bold red" if num < 0 else "dim"
+                meta_str = ", ".join(f"{k}={v}" for k, v in p.metadata.items())
+                table.add_row(
+                    p.account.to_string(),
+                    f"[{style}]{num:,.2f} {curr}[/{style}]",
+                    p.flag or "",
+                    meta_str,
+                )
+
+            detail_pane.update(table)
+            detail_pane.add_class("visible")
 
     # Vim navigation action forwarders
     def action_cursor_down(self) -> None:
@@ -333,7 +480,7 @@ class AutobeanApp(App[None]):
     def action_refresh_all(self) -> None:
         self.refresh_all()
         status = self.query_one("#status-label", Label)
-        status.update("Refreshed invoice and client data.")
+        status.update("Refreshed all data.")
 
     def action_mark_paid(self) -> None:
         inv_id = self._get_selected_invoice_id()
@@ -358,6 +505,7 @@ class AutobeanApp(App[None]):
         try:
             self.invoice_manager.mark_paid(company_id, inv_id)
             self.refresh_invoices()
+            self.refresh_ledger()
             status.update(f"Invoice #{inv_id} marked as paid.")
         except Exception as exc:
             status.update(f"Error marking paid: {exc}")
@@ -367,6 +515,12 @@ class AutobeanApp(App[None]):
         status = self.query_one("#status-label", Label)
         if not inv_id:
             status.update("No invoice selected.")
+            return
+
+        entries = self.invoice_manager.list_invoices()
+        matching = [e for e in entries if e.invoice_id == inv_id]
+        if not matching:
+            status.update(f"Invoice {inv_id} not found.")
             return
 
         company_id = "higginbotham"
@@ -419,4 +573,3 @@ class AutobeanApp(App[None]):
             status.update(f"Sent test invoice #{inv_id} to {INVOICE_TEST_TO_EMAIL} ({msg_id})")
         except Exception as exc:
             status.update(f"Error sending test: {exc}")
-

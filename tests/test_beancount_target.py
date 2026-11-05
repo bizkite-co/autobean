@@ -6,6 +6,7 @@ from beancount.core.data import filter_txns
 from beancount.loader import load_string
 
 from src.adapters.beancount_target import (
+    beancount_to_transaction,
     format_transactions,
     transaction_to_beancount,
 )
@@ -153,3 +154,32 @@ def test_multiple_transactions() -> None:
     entries, errors, _ = load_string(header + journal)
     assert not errors, f"Parse errors: {errors}"
     assert len(list(filter_txns(entries))) == 2
+
+
+def test_beancount_to_transaction() -> None:
+    journal = (
+        'option "title" "Test"\n'
+        'option "operating_currency" "USD"\n'
+        '1941-01-01 open Assets:Bank:Checking USD\n'
+        '1941-01-01 open Income:Consulting:Client USD\n'
+        '2026-10-29 * "Client Corp" "Payment for Services"\n'
+        '  invoice_id: "1062"\n'
+        '  Assets:Bank:Checking  500.00 USD\n'
+        '  Income:Consulting:Client  -500.00 USD\n'
+    )
+    entries, errors, _ = load_string(journal)
+    assert not errors
+    txns = list(filter_txns(entries))
+    assert len(txns) == 1
+
+    converted = beancount_to_transaction(txns[0])
+    assert converted.date == date(2026, 10, 29)
+    assert converted.payee == "Client Corp"
+    assert converted.narration == "Payment for Services"
+    assert converted.metadata.get("invoice_id") == "1062"
+    assert len(converted.postings) == 2
+    assert converted.postings[0].account.to_string() == "Assets:Bank:Checking"
+    assert converted.postings[0].units == Amount(number=Decimal("500.00"), currency="USD")
+    assert converted.postings[1].account.to_string() == "Income:Consulting:Client"
+    assert converted.postings[1].units == Amount(number=Decimal("-500.00"), currency="USD")
+
