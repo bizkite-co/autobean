@@ -12,6 +12,7 @@ from rich.box import Box
 from src.adapters.plaid_source import PlaidClientFactory
 from src.cli.clients import register as register_clients
 from src.cli.console import console
+from src.cli.plaid import plaid_group, run_plaid_sync
 from src.cli.stores import LocalCursorStore, LocalDedupStore
 from src.orchestrator.sync import PlaidSyncOrchestrator, SyncResult
 
@@ -95,108 +96,12 @@ def _detect_csv_source(filepath: Path) -> str | None:
     return None
 
 
-def _load_accounts() -> list[dict[str, Any]]:
-    if not CONFIG_PATH.exists():
-        console.print(f"Config not found: [warning]{CONFIG_PATH}[/]", style="error")
-        console.print("Create a JSON file with an 'accounts' array.", style="info")
-        sys.exit(1)
-    data: dict[str, Any] = json.loads(CONFIG_PATH.read_text())
-    return cast("list[dict[str, Any]]", data.get("accounts", []))
-
-
-def _run_plaid_sync() -> None:
-    client_id = os.environ.get("PLAID_CLIENT_ID")
-    secret = os.environ.get("PLAID_SECRET")
-    environment = os.environ.get("PLAID_ENVIRONMENT", "sandbox")
-
-    if not client_id or not secret:
-        console.print(
-            "Set [warning]PLAID_CLIENT_ID[/] and [warning]PLAID_SECRET[/] environment variables.",
-            style="error",
-        )
-        sys.exit(1)
-
-    client = PlaidClientFactory.create_client(
-        client_id=client_id,
-        secret=secret,
-        environment=environment,
-    )
-
-    cursor_store = LocalCursorStore(data_dir=DATA_DIR)
-    dedup_store = LocalDedupStore(data_dir=DATA_DIR)
-
-    orchestrator = PlaidSyncOrchestrator(
-        plaid_client=client,
-        cursor_store=cursor_store,
-        dedup_store=dedup_store,
-    )
-
-    accounts = _load_accounts()
-    if not accounts:
-        console.print("No accounts configured.", style="warning")
-        return
-
-    for account in accounts:
-        token = account["access_token"]
-        console.print(f"Syncing [info]{token}[/]...")
-
-        account_ids = account.get("account_ids", {})
-        result = orchestrator.sync_all(
-            [
-                {
-                    "access_token": token,
-                    "account_ids": account_ids,
-                }
-            ]
-        )[0]
-
-        if result.new_transactions:
-            path = _write_ledger(result)
-            console.print(
-                f"  [success]+{len(result.new_transactions)} new[/], "
-                f"{len(result.modified_transactions)} modified → [dim]{path}[/]"
-            )
-        elif result.modified_transactions:
-            path = _write_ledger(result)
-            console.print(f"  {len(result.modified_transactions)} modified → [dim]{path}[/]")
-        else:
-            console.print("  No new transactions.", style="dim")
-
-
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx: click.Context) -> None:
     if ctx.invoked_subcommand is None:
         print(cli.get_help(ctx), end="")
 
-
-@cli.command()
-def plaid() -> None:
-    """Sync transactions from Plaid accounts."""
-    _run_plaid_sync()
-    console.print("[success]Done.[/]")
-
-
-def _write_ledger(result: SyncResult) -> str:
-    import datetime as dt
-
-    from src.adapters.beancount_target import format_transactions
-
-    entries = result.new_transactions + result.modified_transactions
-    if not entries:
-        return ""
-
-    journal = format_transactions(entries)
-    date_str = dt.datetime.now(dt.UTC).strftime("%Y/%m/%d")
-    key = f"{date_str}/{_sanitize_token(result.access_token)}.beancount"
-    path = LEDGER_DIR / key
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(journal)
-    return str(path)
-
-
-def _sanitize_token(token: str) -> str:
-    return token.replace("/", "_").replace("\\", "_")
 
 
 @cli.command(name="import")
@@ -214,7 +119,7 @@ def import_cmd(source: str, file: str) -> None:
 def run() -> None:
     """Run all sources (Plaid + CSV imports)."""
     console.print("Plaid sync...", style="info")
-    _run_plaid_sync()
+    run_plaid_sync()
     console.print("\nCSV imports...", style="info")
     inbox = Path("inbox")
     if not inbox.exists():
@@ -330,6 +235,7 @@ def mail_audit(sender: str | None, recipient: str | None, days: int, subject: st
 
 
 register_clients(cli)
+cli.add_command(plaid_group)
 from src.cli.invoices import invoice
 cli.add_command(invoice)
 from src.cli.ledger import ledger

@@ -23,7 +23,9 @@ from textual.widgets import DataTable, Footer, Header, Input, Label, Static, Tab
 from verkit.keys import VIM_BINDINGS
 from verkit.theme import DEFAULT as theme
 
+from src.bank.service import BankConnectionManager, DefaultBankConnectionService
 from src.cli.ledger import _format_transaction_accounts, _format_transaction_amount
+from src.cli.plaid import run_plaid_sync
 from src.invoice.client_store import TomlClientDirectory
 from src.invoice.reports import generate_invoice_summary
 from src.invoice.service import DefaultInvoiceManager, InvoiceManager
@@ -34,7 +36,10 @@ from src.models.transaction import Transaction
 COMMANDS = (
     ("ledger", "View transactions and query history"),
     ("ledger balances", "Show account balances across the ledger"),
-    ("plaid", "Sync transactions from Plaid"),
+    ("plaid sync", "Sync transactions from Plaid bank accounts"),
+    ("plaid connect", "Connect bank account via Plaid Link"),
+    ("plaid reconnect", "Resolve ITEM_LOGIN_REQUIRED in update mode"),
+    ("plaid accounts", "List configured bank accounts & mappings"),
     ("import", "Import a Chase or Amex CSV"),
     ("run", "Sync Plaid and import inbox CSVs"),
     ("check", "Validate the ledger with bean-check"),
@@ -91,6 +96,10 @@ class AutobeanCommandProvider(Provider):
             ("Switch to Ledger Tab", lambda: app.action_switch_tab("tab-ledger"), "Switch view to General Ledger transactions"),
             ("Filter Ledger Transactions", app.action_focus_filter, "Focus the filter input in the Ledger tab"),
             ("Toggle Transaction Postings", app.action_inspect_transaction, "Show multi-leg double entry postings"),
+            ("Sync Plaid Bank Transactions", app.action_sync_plaid, "Fetch latest transactions from connected bank feeds"),
+            ("Connect Bank Account (Plaid Link)", app.action_connect_bank, "Open browser to connect a bank account via Plaid Link"),
+            ("Connect Sandbox Bank (Instant)", app.action_connect_sandbox, "Instantly generate and connect a test sandbox bank"),
+            ("Reconnect Bank Account", app.action_reconnect_bank, "Re-authenticate an expired bank account in update mode"),
             ("Refresh All Data", app.action_refresh_all, "Reload ledger transactions, invoices, and clients"),
             ("Mark Selected Invoice as Paid", app.action_mark_paid, "Transition selected invoice to paid/ and record payment"),
             ("Mark Selected Invoice as Sent", app.action_mark_sent, "Transition selected invoice to sent/ and archive PDF"),
@@ -180,10 +189,12 @@ class AutobeanApp(App[None]):
         self,
         invoice_manager: InvoiceManager | None = None,
         ledger_service: LedgerService | None = None,
+        bank_service: BankConnectionManager | None = None,
     ) -> None:
         super().__init__()
         self.invoice_manager: InvoiceManager = invoice_manager or DefaultInvoiceManager()
         self.ledger_service: LedgerService = ledger_service or DefaultLedgerService()
+        self.bank_service: BankConnectionManager | None = bank_service
         self.client_store = TomlClientDirectory()
         self._ledger_transactions: list[Transaction] = []
 
@@ -221,6 +232,7 @@ class AutobeanApp(App[None]):
                         ),
                         id="invoice",
                     )
+                    yield Static("", id="bank-connections")
                     yield Static(command_table(), id="commands")
         yield Footer()
 
@@ -264,6 +276,30 @@ class AutobeanApp(App[None]):
         self.refresh_ledger()
         self.refresh_invoices()
         self.refresh_clients()
+        self.refresh_bank_overview()
+
+    def refresh_bank_overview(self) -> None:
+        try:
+            from src.bank.store import AccountsStore
+
+            accounts = AccountsStore().load_accounts()
+            if not accounts:
+                panel_content = Text("No bank accounts connected yet.\nRun 'ab plaid connect' or use Command Palette to connect.", style="dim")
+            else:
+                lines: list[str] = []
+                for acc in accounts:
+                    inst = acc.get("institution_name", "Bank Feed")
+                    token = acc.get("access_token", "")
+                    masked = f"{token[:12]}...{token[-4:]}" if len(token) > 16 else token
+                    mappings = acc.get("account_ids", {})
+                    mapping_desc = ", ".join(f"{aid[:6]}→{b_acct}" for aid, b_acct in mappings.items()) if mappings else "no mappings"
+                    lines.append(f"• {inst} ({masked}): {mapping_desc}")
+                panel_content = Text("\n".join(lines))
+            self.query_one("#bank-connections", Static).update(
+                Panel(panel_content, title="Connected Bank Feeds (Plaid)", box=theme.panel_box, border_style="cyan")
+            )
+        except Exception:
+            pass
 
     def refresh_ledger(self, query: str | None = None) -> None:
         leg_table = self.query_one("#ledger-table", VimDataTable)
@@ -573,3 +609,36 @@ class AutobeanApp(App[None]):
             status.update(f"Sent test invoice #{inv_id} to {INVOICE_TEST_TO_EMAIL} ({msg_id})")
         except Exception as exc:
             status.update(f"Error sending test: {exc}")
+
+    def action_sync_plaid(self) -> None:
+        status = self.query_one("#ledger-status", Label)
+        try:
+            run_plaid_sync()
+            self.refresh_all()
+            status.update("Plaid sync completed.")
+        except Exception as exc:
+            status.update(f"Plaid sync error: {exc}")
+
+    def action_connect_sandbox(self) -> None:
+        status = self.query_one("#ledger-status", Label)
+        try:
+            service = self.bank_service or DefaultBankConnectionService()
+            access_token, item_id, accounts = service.create_sandbox_item()
+            service.register_connected_account(
+                access_token=access_token,
+                item_id=item_id,
+                accounts=accounts,
+                institution="First Platypus Bank (Sandbox)",
+            )
+            self.refresh_all()
+            status.update(f"Connected sandbox bank with {len(accounts)} accounts.")
+        except Exception as exc:
+            status.update(f"Failed to connect sandbox bank: {exc}")
+
+    def action_connect_bank(self) -> None:
+        status = self.query_one("#ledger-status", Label)
+        status.update("Run 'ab plaid connect' in terminal to open Plaid Link in your browser.")
+
+    def action_reconnect_bank(self) -> None:
+        status = self.query_one("#ledger-status", Label)
+        status.update("Run 'ab plaid reconnect' in terminal to re-authenticate.")
