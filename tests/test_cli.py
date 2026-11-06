@@ -179,3 +179,37 @@ def test_cli_ledger_commands() -> None:
     assert "Account Balances" in res2.output
 
 
+def test_cli_plaid_commands() -> None:
+    runner = CliRunner()
+
+    # 1. Accounts list
+    res_acc = runner.invoke(cli, ["plaid", "accounts"])
+    assert res_acc.exit_code == 0
+    assert "Connected Bank Accounts" in res_acc.output or "No bank accounts connected" in res_acc.output
+
+    # 2. Connect sandbox with mock
+    mock_service = MagicMock()
+    mock_service.create_sandbox_item.return_value = (
+        "access-sandbox-mock",
+        "item-sandbox-mock",
+        [
+            MagicMock(
+                name="Mock Checking",
+                type="depository",
+                subtype="checking",
+                mask="0001",
+                suggested_beancount_account="Assets:Bank:Checking",
+            )
+        ],
+    )
+    # Configure mock name attribute
+    mock_service.create_sandbox_item.return_value[2][0].name = "Mock Checking"
+    mock_service.register_connected_account.return_value = {"mock-id": "Assets:Bank:Checking"}
+
+    with patch("src.cli.plaid.DefaultBankConnectionService", return_value=mock_service):
+        res_conn = runner.invoke(cli, ["plaid", "connect", "--sandbox"])
+        assert res_conn.exit_code == 0
+        assert "Connected Sandbox Bank successfully" in res_conn.output
+
+
+
