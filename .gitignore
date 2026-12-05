@@ -16,15 +16,21 @@ cdk.out/
 .env
 uat.env
 prod.env
+mise.local.toml
 
 # Local data
 .autobean/
+.logs/
+
+# Raw bank, tax, and Intuit downloads. The ledger is the reviewed copy.
+sources/intuit/
 
 # Config with access tokens
 config/
 
 # Generated ledger files
 ledger/2026/
+ledger/intuit/
 
 # OS
 .DS_Store
