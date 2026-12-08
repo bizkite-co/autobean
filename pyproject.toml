@@ -15,7 +15,6 @@ dependencies = [
     "rich-click>=1.7",
     "textual>=8.2.8",
     "verkit",
-    "pyyaml>=6.0.4",
 ]
 
 [project.optional-dependencies]

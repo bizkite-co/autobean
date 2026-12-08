@@ -11,7 +11,7 @@ payment_terms = "Due on date specified"
 service_period = "March 2027"
 service_start = 2027-03-01
 service_end = 2027-03-31
-supplement_file = "2026-12-supplement.yaml"
+supplement_file = "2026-12-supplement.toml"
 
 # Work outside regular retainer scope (unclassified until `ab client classify`)
 # [[added]]

@@ -1,0 +1,315 @@
+#:schema ../../../invoice-supplement.schema.json
+schema_version = 1
+invoice_id = "1064"
+invoice_file = "2026-12.toml"
+prepared_on = 2026-12-08
+overall_hours_basis = "retrospective_estimate"
+hours_statement = "The 18 invoice lines total 114 hours. These are retrospective, whole-hour estimates reconstructed from dated implementation, deployment, assessment, and test artifacts. They are not contemporaneous time entries and should not be represented as measured labor hours."
+methodology = "Scope and delivery were cross-checked against invoice 1063, the original four-phase proposal, the later Higginbotham assessment, task-agent notes, repository history, and available AWS/deployment evidence. Git timestamps, agent session duration, and test/deployment runtime establish chronology or deliverables, not labor duration. No timesheet or start/stop work log was found in the reviewed Autobean client records. Each amount below matches its corresponding `added.id` in the invoice TOML."
+known_gaps = ["No contemporaneous timesheet or start/stop work log was found in the reviewed Autobean client records.", "The invoice 1063 / original Phase 1-2 overlap review identified up to 10 hours for scrutiny across DNS, homepage restoration, and E2E work; this is a review ceiling, not a proposed write-off.", "Password, TOTP, enforcement, SMS, and release lines require a pass for repeated deployment and test activity before final hours are treated as non-overlapping.", "Invoice 1064 remains unchanged; this supplement documents the basis and uncertainty of its current amounts and does not establish that they are actual measured hours."]
+
+[[line_items]]
+line_item_id = "account-security-bcrypt"
+hours_billed = 8
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers BCrypt password writes for registration, reset, and password changes; legacy-password upgrade handling; user-facing upgrade status; and the deadline gate. The listed scope is supported by implementation and deployment notes, but no time record supports the 8-hour quantity."
+overlap_review = "Compare with the separate enforcement and production release lines. Keep shared deployment or repeated test time counted only once. Password and database security also appeared in original Phase 3 scope."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap task-agent security and invoice reconciliation records"
+detail = "Notes describe BCrypt write paths, legacy upgrade behavior, password UI, and deadline handling."
+
+[[line_items.evidence]]
+source = "Roadmap application repository and UAT/PROD release records"
+detail = "Code and release evidence establish implementation and deployment, not elapsed labor."
+
+[[line_items]]
+line_item_id = "account-security-totp"
+hours_billed = 14
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers TOTP enrollment with QR setup, recovery codes, authenticator replacement, related schema work, and UAT/PROD validation. The feature scope is described in the task and release records; the 14-hour amount is not measured by a time ledger."
+overlap_review = "Separate feature work from password enforcement, SMS configuration, campaign, and shared release/test activity."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap account-security task records"
+detail = "Describe authenticator enrollment, QR display, recovery codes, replacement, and schema changes."
+
+[[line_items.evidence]]
+source = "UAT and PROD release records"
+detail = "Record deployment and validation of the MFA flow."
+
+[[line_items]]
+line_item_id = "account-security-notice-campaign"
+hours_billed = 2
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers preparing the branded password/MFA notice, selecting eligible accounts, and operating the initial send to the 20 highest-login eligible accounts. SES acceptance records prove message submission, not preparation or supervision duration."
+overlap_review = "Confirm whether later batches or campaign work are included and whether this work falls within retainer scope."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap account-security campaign send log"
+detail = "Contains recipient/message acceptance records and timestamps."
+
+[[line_items.evidence]]
+source = "Roadmap email template and campaign task notes"
+detail = "Describe the template, selection criteria, and staged send."
+
+[[line_items]]
+line_item_id = "backup-s3-kms-hardening"
+hours_billed = 3
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers SSE-KMS configuration, annual key rotation, S3 Bucket Keys, ownership/ACL hardening, lifecycle settings, and verification of a newly encrypted backup object. The described control changes are documented; no time record supports the quantity."
+overlap_review = "Reconcile with Phase 3 KMS scope and any retainer-funded backup or restore work."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap IaC and backup deployment records"
+detail = "Record bucket encryption, key rotation, Bucket Keys, lifecycle, and ACL/ownership configuration."
+
+[[line_items.evidence]]
+source = "Backup object verification record"
+detail = "Confirms encryption on a new object; historical objects remained SSE-S3 pending restore validation."
+
+[[line_items]]
+line_item_id = "production-cloudfront-waf"
+hours_billed = 2
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers attaching the WAFv2 web ACL, managed common-rule and known-bad-input groups, and rate limiting to the production distributions. IaC and deployment records support the configuration scope; no time record supports the 2-hour amount. Rules were left in Count mode."
+overlap_review = "Keep WAF setup separate from general CDN changes and assessment report preparation."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap CDK configuration and deployment history"
+detail = "Shows the web ACL association, managed rules, and rate-based rule."
+
+[[line_items.evidence]]
+source = "Production WAF status"
+detail = "Confirms the rules were deployed in Count mode without blocking."
+
+[[line_items]]
+line_item_id = "central-server-log-retention"
+hours_billed = 2
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers 365-day CloudWatch retention, UAT/PROD Tomcat and Apache log shipping, and the logrotate ownership correction needed for collection. IaC and host configuration support the delivered scope, not the duration."
+overlap_review = "Treat as a distinct retention control; do not include AWS service runtime as labor."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap IaC and Ansible changes"
+detail = "Configure retention, log shipping, and host log collection."
+
+[[line_items.evidence]]
+source = "CloudWatch log-group settings"
+detail = "Confirm one-year retention configuration."
+
+[[line_items]]
+line_item_id = "unused-dns-host-retirement"
+hours_billed = 2
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers DNS changes for the www redirect and retirement of unused ftp, track, autodiscover, email, and dev names. The DNS changes and verification are recorded, but the invoice quantity is not a measured duration."
+overlap_review = "High overlap risk: original Phase 1 already included DNS cleanup. Split original-scope hostname work from later-added names and the www redirect before treating all 2 hours as new work."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap DNS change records"
+detail = "Record the www redirect and retirement of named unused hosts."
+
+[[line_items.evidence]]
+source = "Public DNS verification notes"
+detail = "Record post-change DNS checks."
+
+[[line_items]]
+line_item_id = "report-access-control"
+hours_billed = 1
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers removing an unused report access key from application properties and requiring normal authenticated access for the latest-users report route. The code change supports scope, but the available assessment mapping did not establish the request source or time spent."
+overlap_review = "Confirm authorization and classify as included cleanup, separately authorized scope, or nonbillable before finalizing."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap application change"
+detail = "Removes the unused key and applies authenticated access to the report route."
+
+[[line_items.evidence]]
+source = "Invoice reconciliation review"
+detail = "Notes that a clear match to the original assessment scope had not been found."
+
+[[line_items]]
+line_item_id = "roadmap-homepage-style-restoration"
+hours_billed = 5
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers restoring the Roadmap logo, palette, hero/carousel presentation, and service-grid modal behavior to the Java replacement homepage. The restoration and release are evidenced; the listed hours are not measured."
+overlap_review = "High overlap risk: Phase 2 already billed native page migration. The later timestamp proves chronology, not that this iteration was outside the originally promised deliverable."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap homepage restoration changes"
+detail = "Restore the visual elements and modal behavior from the prior site."
+date_or_period = "2026-11-20"
+
+[[line_items.evidence]]
+source = "UAT and PROD release records"
+detail = "Record promotion of the restored page."
+
+[[line_items]]
+line_item_id = "prod-release-e2e-validation"
+hours_billed = 3
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers production schema application, security release validation, and targeted authenticated MFA/QR checks recorded for this invoice line. The test report states 33 passed, 18 intentionally skipped, and 0 failed; counts and runtimes do not establish labor hours."
+overlap_review = "Phase 4 already included scheduled E2E/link verification. Separate this post-release security validation from the candidate suite and MFA-specific checks on the other invoice lines; avoid duplicating the same run."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap production deployment and schema records"
+detail = "Record the production schema and security release."
+
+[[line_items.evidence]]
+source = "Roadmap Playwright report"
+detail = "Reports 33 passed, 18 skipped, and 0 failed."
+
+[[line_items]]
+line_item_id = "spring-upgrade-discovery"
+hours_billed = 8
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers the preliminary source/dependency inventory, upgrade constraints, and initial Spring migration estimate. Task notes support discovery activity, but also state the complete inventory and dated migration plan were still open; no time ledger supports 8 hours."
+overlap_review = "Keep discovery separate from the later 32-hour application modernization estimate; the forecast is not time evidence."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Spring modernization task notes"
+detail = "Record inventory findings, blockers, and an initial effort estimate."
+date_or_period = "2026-11-20/2026-11-21"
+
+[[line_items]]
+line_item_id = "guardduty-activation-verification"
+hours_billed = 1
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers verification that GuardDuty detectors are enabled in us-west-1 and us-east-1. Detector status is confirmed; alert delivery remains a separate verification item and is not described as complete here."
+overlap_review = "Do not include future finding-delivery or alert testing in this completed activation line."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "AWS GuardDuty detector status"
+detail = "Confirms enabled detectors in both listed regions."
+
+[[line_items.evidence]]
+source = "Higginbotham assessment status evidence"
+detail = "Tracks alert delivery separately as still requiring verification."
+
+[[line_items]]
+line_item_id = "aws-organization-higginbotham-audit-access"
+hours_billed = 2
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers creation of Audit, Contributor, and Admin groups/permission sets and provisioning the three named Higginbotham personnel into Audit with read-only access. The AWS Organization itself pre-existed; invitation delivery was still pending according to the invoice description."
+overlap_review = "Bill only the access setup and assignments completed, not creation of the pre-existing AWS Organization."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "AWS IAM Identity Center configuration"
+detail = "Records groups, permission sets, Audit assignment, and named users."
+
+[[line_items.evidence]]
+source = "Roadmap organization setup notes"
+detail = "Distinguish the existing Organization from the new access setup."
+
+[[line_items]]
+line_item_id = "spring-framework-7-application-modernization"
+hours_billed = 32
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers migration from Spring Framework 4/Spring Security 3 to Spring Framework 7.1/Spring Security 7.2 and Jakarta runtime compatibility, with fixes across authentication, reports/PDF, registration, payment integration, and UAT validation. Dated artifacts establish the scope and sequence; no labor log supports the 32-hour quantity."
+overlap_review = "Keep distinct from the 8-hour discovery and 24-hour host/cutover lines. The earlier 40-96-hour application forecast is only a plausibility cross-check; it is not evidence of actual time."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Spring modernization task notes and implementation history"
+detail = "Record framework/security/Jakarta migration and application compatibility work."
+date_or_period = "2026-11/2026-12"
+
+[[line_items.evidence]]
+source = "UAT build and validation records"
+detail = "Record the migrated WAR and application validation."
+
+[[line_items]]
+line_item_id = "spring-modernization-host-and-prod-cutover"
+hours_billed = 24
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers host provisioning through IaC/Ansible, isolated UAT and PROD green candidate setup, production permissions/secrets, encrypted PROD database synchronization, health-gated rollback, candidate testing, production cutover, and post-cutover checks. These deliverables are documented, but 24 hours is not derived from a time ledger."
+overlap_review = "Separate engineering/configuration from operation and test runtime. Avoid counting candidate-suite work twice with the 3-hour release/E2E line. The scope expanded beyond the earlier UAT-readiness estimate."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap IaC and Ansible history"
+detail = "Record host setup, IAM, edge, and deployment automation."
+
+[[line_items.evidence]]
+source = "Blue-green deployment records"
+detail = "Record encrypted database synchronization, candidate suite, cutover, and post-cutover checks."
+
+[[line_items]]
+line_item_id = "password-mfa-enforcement-rollout"
+hours_billed = 2
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers correcting the combined password-upgrade/first-MFA redirect loop, aligning UAT with all-account enforcement, and enabling the tested all-account PROD setting with targeted flow checks. The implementation and release notes establish scope, not duration."
+overlap_review = "Review against BCrypt, TOTP, and release-validation lines; count shared deployment and test activity once."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap password/MFA enforcement task and release notes"
+detail = "Describe the combined-flow fix, aligned UAT setting, and PROD enforcement release."
+
+[[line_items.evidence]]
+source = "UAT and PROD authenticated E2E results"
+detail = "Cover password upgrade, authenticator enrollment, TOTP/recovery sign-in, and MFA routes."
+
+[[line_items]]
+line_item_id = "prod-sms-mfa-runtime-configuration"
+hours_billed = 1
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers finding absent PROD Notify runtime settings, adding them to the active-host IaC and UAT provisioning paths, applying the configuration, and confirming SMS enrollment is available. The availability check did not send a message."
+overlap_review = "Check the IaC/deploy operation is not also included in the TOTP or enforcement estimates."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap IaC and runtime configuration change"
+detail = "Adds the PROD Notify settings to provisioning paths."
+
+[[line_items.evidence]]
+source = "PROD SMS MFA page check"
+detail = "Confirms the enrollment option loads without sending an SMS."
+
+[[line_items]]
+line_item_id = "higginbotham-assessment-refresh"
+hours_billed = 2
+hours_basis = "retrospective_estimate"
+confidence = "low"
+justification = "Covers refreshing the production evidence collector, correcting runtime and retention checks, distinguishing controls from MFA adoption counts, and preparing the updated branded Markdown/PDF response. Output and changes are available; no time record supports the 2-hour quantity."
+overlap_review = "Separate assessment evidence collection/report assembly from implementation of the controls being assessed; confirm retainer scope."
+time_records_available = false
+
+[[line_items.evidence]]
+source = "Roadmap assessment status report and collector changes"
+detail = "Record the refreshed checks and corrected evidence collection."
+date_or_period = "2026-12-07"
+
+[[line_items.evidence]]
+source = "Higginbotham response Markdown and PDF"
+detail = "Record the generated response artifacts."

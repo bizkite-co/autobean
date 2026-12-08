@@ -10,7 +10,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 if TYPE_CHECKING:
@@ -151,8 +150,8 @@ class InvoiceSupplement(BaseModel):
 
 
 def load_invoice_supplement(path: Path) -> InvoiceSupplement:
-    """Load and validate a supplement YAML document."""
-    raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+    """Load and validate a supplement TOML document."""
+    raw: Any = tomllib.loads(path.read_text(encoding="utf-8"))
     return InvoiceSupplement.model_validate(raw)
 
 
