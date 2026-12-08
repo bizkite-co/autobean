@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Autobean invoice hours supplement",
+  "description": "Internal, structured provenance and rationale for hours on invoice lines.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "invoice_id", "invoice_file", "prepared_on", "overall_hours_basis", "hours_statement", "methodology", "line_items"],
+  "properties": {
+    "schema_version": { "type": "integer", "minimum": 1 },
+    "invoice_id": { "type": "string", "minLength": 1 },
+    "invoice_file": { "type": "string", "minLength": 1 },
+    "prepared_on": { "type": "string", "format": "date" },
+    "overall_hours_basis": { "enum": ["contemporaneous_time_record", "retrospective_estimate", "fixed_fee_or_no_hours"] },
+    "hours_statement": { "type": "string", "minLength": 1 },
+    "methodology": { "type": "string", "minLength": 1 },
+    "line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["line_item_id", "hours_billed", "hours_basis", "justification"],
+        "properties": {
+          "line_item_id": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "hours_billed": { "type": "number", "minimum": 0 },
+          "hours_basis": { "enum": ["contemporaneous_time_record", "retrospective_estimate", "fixed_fee_or_no_hours"] },
+          "confidence": { "enum": ["high", "medium", "low", "unassessed"] },
+          "justification": { "type": "string", "minLength": 1 },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["source", "detail"],
+              "properties": {
+                "source": { "type": "string", "minLength": 1 },
+                "detail": { "type": "string", "minLength": 1 },
+                "date_or_period": { "type": "string" }
+              }
+            }
+          },
+          "overlap_review": { "type": "string" },
+          "time_records_available": { "type": "boolean" }
+        }
+      }
+    },
+    "known_gaps": { "type": "array", "items": { "type": "string" } }
+  }
+}

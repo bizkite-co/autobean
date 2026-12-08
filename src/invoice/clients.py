@@ -7,6 +7,7 @@ a person slug, so the same Higginbotham can be joined later without a database.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -161,6 +162,14 @@ class AddedWorkItem(BaseModel):
     disposition: WorkDisposition | None = None
     hours: Decimal | None = Field(default=None, gt=0)
 
+    @field_validator("id")
+    @classmethod
+    def id_is_canonical_slug(cls, value: str) -> str:
+        text = value.strip()
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", text):
+            raise ValueError("id must be lowercase ASCII words or numbers separated by single hyphens")
+        return text
+
     @field_validator("id", "title")
     @classmethod
     def required_text(cls, value: str) -> str:
@@ -218,6 +227,17 @@ class PendingInvoiceMetadata(BaseModel):
     service_start: dt.date | None = None
     service_end: dt.date | None = None
     notes: str = ""
+    supplement_file: str | None = None
+
+    @field_validator("supplement_file")
+    @classmethod
+    def supplement_path_must_be_sibling_file(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        if not text or "/" in text or "\\" in text or text in {".", ".."}:
+            raise ValueError("supplement_file must be a sibling filename")
+        return text
 
 
 class ClientRecord(BaseModel):

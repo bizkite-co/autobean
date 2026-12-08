@@ -1,0 +1,137 @@
+#:schema ../../invoice.schema.json
+# Pending invoice for Higginbotham (2026-12).
+# Run `ab client classify <company>` when added work is added.
+
+[invoice]
+id = "1064"
+date = 2026-12-15
+due_date = 2027-01-01
+period = "2026-12"
+payment_terms = "Due on date specified"
+service_period = "March 2027"
+service_start = 2027-03-01
+service_end = 2027-03-31
+supplement_file = "2026-12-supplement.yaml"
+
+# Work outside regular retainer scope (unclassified until `ab client classify`)
+# [[added]]
+# id = "example-task"
+# title = "Example task description."
+
+# Pass-through charges (or queue via `ab client reimburse`)
+# [[reimbursement]]
+# id = "item-id"
+# title = "Item title"
+# amount = "100.00"
+# tax = "9.50"
+# shipping = "0.00"
+# Completed work recorded since invoice 1063. Hours are reconstructed estimates from dated work artifacts and implementation scope, rounded to whole hours; they are not minute-level time entries. Items remain unclassified until reviewed.
+
+[[added]]
+id = "account-security-bcrypt"
+title = "Password security upgrade and deadline enforcement"
+description = "Implemented BCrypt writes for registration, reset and password changes, legacy-password upgrade marking, password-update UI, and the December 4 deadline gate; deployed to PROD."
+hours = "8"
+
+[[added]]
+id = "account-security-totp"
+title = "TOTP MFA enrollment and recovery"
+description = "Implemented optional TOTP enrollment with QR setup, recovery codes, authenticator replacement, schema migrations, and the December 4 required setup date; deployed and validated in UAT/PROD. At that stage MFA sign-in enforcement had not yet been enabled; the all-account enforcement rollout is recorded separately below."
+hours = "14"
+
+[[added]]
+id = "account-security-notice-campaign"
+title = "Password and MFA user notice"
+description = "Prepared the Roadmap-branded HTML/plain-text notice and sent it individually to the 20 highest-login eligible accounts from PROD for the preceding 90 days. SES acceptance timestamps and message IDs are recorded in the internal send log."
+hours = "2"
+
+[[added]]
+id = "backup-s3-kms-hardening"
+title = "Production database-backup bucket hardening"
+description = "Configured SSE-KMS with annual key rotation and S3 Bucket Keys, disabled ACLs after confirming bucket ownership, retained 30-day current/noncurrent backup lifecycle and 7-day multipart cleanup, and verified a new encrypted object. Existing historical objects remain SSE-S3 pending restore validation."
+hours = "3"
+
+[[added]]
+id = "production-cloudfront-waf"
+title = "Production CloudFront WAF deployment"
+description = "Attached a WAFv2 web ACL with AWS managed common-rule and known-bad-input groups plus rate limiting to the two production website distributions. Rules are in Count mode; no blocking is enabled."
+hours = "2"
+
+[[added]]
+id = "central-server-log-retention"
+title = "One-year centralized server-log retention"
+description = "Configured 365-day CloudWatch retention and UAT/PROD shipping for Tomcat and Apache server logs, and corrected the Tomcat logrotate ownership before enabling collection."
+hours = "2"
+
+[[added]]
+id = "unused-dns-host-retirement"
+title = "Unused Roadmap hostname retirement"
+description = "Redirected www.roadmappartners.net to the apex and retired the unused ftp, track, autodiscover, email, and dev host records; verified the DNS changes."
+hours = "2"
+
+[[added]]
+id = "report-access-control"
+title = "Report endpoint access hardening"
+description = "Removed the unused exposed report access key from application properties and changed the latest-users report route to require normal authenticated access."
+hours = "1"
+
+[[added]]
+id = "roadmap-homepage-style-restoration"
+title = "Roadmap homepage design restoration"
+description = "Restored the Roadmap logo, colors, hero/carousel presentation, and service-grid modal behavior in the Java replacement homepage; promoted the approved design to UAT and PROD."
+hours = "5"
+
+[[added]]
+id = "prod-release-e2e-validation"
+title = "Production security release and end-to-end validation"
+description = "Applied the production schema migrations and security release; completed targeted authenticated MFA QR validation and the PROD Playwright suite (33 passed, 18 intentionally skipped, 0 failed)."
+hours = "3"
+
+[[added]]
+id = "spring-upgrade-discovery"
+title = "Preliminary Spring upgrade discovery and estimate"
+description = "Recorded a preliminary dependency/source inventory, upgrade constraints, and effort estimate. The complete in-scope inventory and dated migration plan remain open; this line records only the discovery completed to date."
+hours = "8"
+
+
+[[added]]
+id = "guardduty-activation-verification"
+title = "GuardDuty threat detection coverage"
+description = "Verified GuardDuty is enabled in the Roadmap AWS account in us-west-1 and us-east-1. Current usage-cost data is not yet available for a full-month estimate."
+hours = "1"
+
+[[added]]
+id = "aws-organization-higginbotham-audit-access"
+title = "AWS Organization and Higginbotham Audit access"
+description = "Verified the existing AWS Organization and IAM Identity Center; created Audit, Contributor and Admin groups and matching permission sets; assigned only ReadOnlyAccess to the Audit account; and provisioned Ty Lane, Kenny Melton and Sean Barczynski in the Audit group. Contributor/Admin remain unassigned. Password setup/invitation emails have not yet been sent."
+hours = "2"
+
+[[added]]
+id = "spring-framework-7-application-modernization"
+title = "Spring Framework 7 application modernization"
+description = "Completed the application migration from Spring Framework 4 / Spring Security 3 to Spring Framework 7.1 / Spring Security 7.2 and the Jakarta-based runtime; resolved dependency and application compatibility issues across authentication, reports/PDFs, registration, and payment integration; and validated the resulting WAR in UAT. Reconstructed estimate from dated implementation and test artifacts; excludes the earlier 8-hour discovery line."
+hours = "32"
+
+[[added]]
+id = "spring-modernization-host-and-prod-cutover"
+title = "Modernized host rollout and production blue-green cutover"
+description = "Configured the Ubuntu 24.04 / Tomcat 11 host through IaC and Ansible, established the isolated UAT edge and PROD green candidate, wired production permissions and secrets, automated encrypted PROD database synchronization and health-gated rollback, ran the complete 81-test candidate suite, completed the production cutover, and verified post-cutover login/MFA flows. Reconstructed estimate from dated infrastructure, deployment, and test artifacts."
+hours = "24"
+
+[[added]]
+id = "password-mfa-enforcement-rollout"
+title = "Password and MFA enforcement rollout"
+description = "Fixed the redirect loop when a user needed both a password upgrade and first-time MFA enrollment; kept UAT aligned with all-account enforcement; deployed the tested application release and enabled all-account MFA in PROD. Targeted E2E checks in UAT and PROD covered password upgrade, authenticator enrollment, TOTP sign-in, recovery sign-in, and zero MFA-route 404s. Reconstructed estimate from implementation and test artifacts."
+hours = "2"
+
+[[added]]
+id = "prod-sms-mfa-runtime-configuration"
+title = "Restore SMS MFA availability in PROD"
+description = "Traced the missing SMS option to absent PROD runtime settings, added the PROD Notify configuration to the active-host IaC path and UAT provisioning, applied the settings to PROD, and verified that the SMS enrollment option and page load without sending a message. Reconstructed estimate from configuration, deployment, and E2E evidence."
+hours = "1"
+
+[[added]]
+id = "higginbotham-assessment-refresh"
+title = "Fresh Higginbotham assessment and response update"
+description = "Refreshed the PROD evidence report, fixed the assessment collector to inspect the current Spring host runtime and distinguish enforced security controls from enrollment trend counts, scoped one-year retention checks to server/security logs, and prepared the updated Markdown/PDF response with BizKite branding. Reconstructed estimate from the current report run and implementation artifacts."
+hours = "2"
