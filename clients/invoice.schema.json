@@ -49,6 +49,12 @@
         "notes": {
           "description": "Optional note to customer.",
           "type": "string"
+        },
+        "supplement_file": {
+          "description": "Sibling YAML file containing internal, structured support for invoice hours.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^/\\\\]+$"
         }
       }
     },
@@ -59,7 +65,7 @@
         "additionalProperties": false,
         "required": ["id", "title"],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
+          "id": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
           "title": { "type": "string", "minLength": 1 },
           "disposition": {
             "type": "string",
