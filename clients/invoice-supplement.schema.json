@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Autobean invoice hours supplement",
-  "description": "Internal, structured provenance and rationale for hours on invoice lines.",
+  "description": "TOML document with internal, structured provenance and rationale for hours on invoice lines.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "invoice_id", "invoice_file", "prepared_on", "overall_hours_basis", "hours_statement", "methodology", "line_items"],
