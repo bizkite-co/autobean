@@ -1,5 +1,5 @@
 [project]
-name = "autobean"
+name = "abean"
 version = "0.1.0"
 description = "Automated accounting with Beancount + Plaid + AWS"
 requires-python = ">=3.12"
@@ -35,8 +35,19 @@ testpaths = ["tests"]
 ab = "src.cli.main:main"
 abean = "src.cli.main:main"
 
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
 [tool.uv]
 package = true
+
+# The import root is the repository, because the package is named src.
+# A bare src/ directory makes setuptools treat that folder as the import root,
+# so `import src` fails when `ab` is the installed console script.
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
 
 [tool.mypy]
 python_version = "3.12"
