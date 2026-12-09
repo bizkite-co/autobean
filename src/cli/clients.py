@@ -15,7 +15,7 @@ from src.invoice.client_store import (
     interview_client,
     review_client,
 )
-from src.invoice.clients import Reimbursement, add_reimbursement
+from src.invoice.clients import CLASSIFY_CHOICES, Reimbursement, add_reimbursement
 
 if TYPE_CHECKING:
     from src.invoice.clients import ClientRecord
@@ -238,12 +238,12 @@ def classify(company_id: str) -> None:
 @click.option(
     "--disposition",
     "-d",
-    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    type=click.Choice(list(CLASSIFY_CHOICES), case_sensitive=False),
     default="retainer",
     show_default=True,
-    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+    help="Inside the retainer, billed at the additional rate, billed at half that rate, or unclassified.",
 )
-@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--hours", default=None, type=str, help="Hours worked. Required for additional and discount.")
 @click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
 def client_add_work(
     company_id: str,
@@ -266,12 +266,12 @@ def client_add_work(
 @click.option(
     "--disposition",
     "-d",
-    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    type=click.Choice(list(CLASSIFY_CHOICES), case_sensitive=False),
     default="retainer",
     show_default=True,
-    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+    help="Inside the retainer, billed at the additional rate, billed at half that rate, or unclassified.",
 )
-@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--hours", default=None, type=str, help="Hours worked. Required for additional and discount.")
 @click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
 def client_workproduct(
     company_id: str,

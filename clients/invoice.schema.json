@@ -67,9 +67,14 @@
         "properties": {
           "id": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
           "title": { "type": "string", "minLength": 1 },
+          "description": {
+            "description": "Client-facing detail. The title is the line name.",
+            "type": "string"
+          },
           "disposition": {
+            "description": "retainer folds into the fee. additional is billed at the hourly rate. discount bills the same hours at half that rate.",
             "type": "string",
-            "enum": ["retainer", "additional"]
+            "enum": ["retainer", "additional", "discount"]
           },
           "hours": {
             "type": "string",

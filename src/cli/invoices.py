@@ -13,7 +13,13 @@ from rich.text import Text
 
 from src.cli.console import console
 from src.invoice.client_store import _unique_slug
-from src.invoice.clients import AddedWorkItem, WorkDisposition, add_added_work
+from src.invoice.clients import (
+    CLASSIFY_CHOICES,
+    HOURLY_DISPOSITIONS,
+    AddedWorkItem,
+    WorkDisposition,
+    add_added_work,
+)
 from src.invoice.journal import (
     format_invoice_issued_beancount,
     format_invoice_paid_beancount,
@@ -85,11 +91,8 @@ def handle_add_work(
             console.print("Work product title cannot be empty.", style="error")
             raise SystemExit(1)
 
-    disp: WorkDisposition | None = None
-    if disposition.lower() == "retainer":
-        disp = WorkDisposition.retainer
-    elif disposition.lower() == "additional":
-        disp = WorkDisposition.additional
+    named = {choice: WorkDisposition(choice) for choice in CLASSIFY_CHOICES if choice != "unclassified"}
+    disp = named.get(disposition.lower())
 
     parsed_hours: Decimal | None = None
     if hours:
@@ -99,8 +102,8 @@ def handle_add_work(
             console.print(f"Invalid hours: {hours}", style="error")
             raise SystemExit(1)
 
-    if disp == WorkDisposition.additional and parsed_hours is None:
-        console.print("Additional work requires --hours.", style="error")
+    if disp in HOURLY_DISPOSITIONS and parsed_hours is None:
+        console.print(f"{disp.value} work requires --hours.", style="error")
         raise SystemExit(1)
 
     manager = DefaultInvoiceManager()
@@ -156,12 +159,12 @@ def handle_add_work(
 @click.option(
     "--disposition",
     "-d",
-    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    type=click.Choice(list(CLASSIFY_CHOICES), case_sensitive=False),
     default="retainer",
     show_default=True,
-    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+    help="Inside the retainer, billed at the additional rate, billed at half that rate, or unclassified.",
 )
-@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--hours", default=None, type=str, help="Hours worked. Required for additional and discount.")
 @click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
 def invoice_add_work(
     company_id: str,
@@ -182,12 +185,12 @@ def invoice_add_work(
 @click.option(
     "--disposition",
     "-d",
-    type=click.Choice(["retainer", "additional", "unclassified"], case_sensitive=False),
+    type=click.Choice(list(CLASSIFY_CHOICES), case_sensitive=False),
     default="retainer",
     show_default=True,
-    help="Work disposition: inside retainer fee, billed additional, or unclassified.",
+    help="Inside the retainer, billed at the additional rate, billed at half that rate, or unclassified.",
 )
-@click.option("--hours", default=None, type=str, help="Hours worked (e.g. 1.5). Required for additional work.")
+@click.option("--hours", default=None, type=str, help="Hours worked. Required for additional and discount.")
 @click.option("--id", "item_id", default=None, help="Slug identifier for the work item.")
 def invoice_workproduct(
     company_id: str,
@@ -385,11 +388,25 @@ def invoice_send(company_id: str, dry_run: bool, invoice_id: str | None) -> None
     from src.invoice.mail import client_live_invoice, send_invoice_email
     from src.invoice.settings import INVOICE_FROM_EMAIL
 
-    invoice_obj, to_emails, cc_emails, bcc_emails = client_live_invoice(company_id, invoice_id=invoice_id)
+    issued_on = date.today()
+    if dry_run:
+        invoice_obj, to_emails, cc_emails, bcc_emails = client_live_invoice(company_id, invoice_id=invoice_id)
+        scheduled = invoice_obj.issue_date
+        invoice_obj = invoice_obj.model_copy(update={"issue_date": issued_on})
+    else:
+        from src.invoice.client_store import TomlClientDirectory
+
+        scheduled = TomlClientDirectory().set_issue_date(company_id, issued_on)
+        invoice_obj, to_emails, cc_emails, bcc_emails = client_live_invoice(company_id, invoice_id=invoice_id)
     target_to = to_emails[0] if to_emails else invoice_obj.client_email
 
     console.print(f"\n[bold]Dispatching Invoice #{invoice_obj.invoice_id} for {invoice_obj.client_name}[/bold]")
-    console.print(f"  Issue Date:  {invoice_obj.issue_date} | Due Date: {invoice_obj.due_date}")
+    if scheduled and scheduled != issued_on:
+        verb = "Would set" if dry_run else "Set"
+        console.print(f"  Issue Date:  {issued_on} ({verb} from {scheduled})")
+    else:
+        console.print(f"  Issue Date:  {invoice_obj.issue_date}")
+    console.print(f"  Due Date:    {invoice_obj.due_date}")
     if invoice_obj.service_period:
         console.print(f"  Coverage:    {invoice_obj.service_period}")
     console.print(f"  Terms:       {invoice_obj.payment_terms}")
