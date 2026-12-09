@@ -110,7 +110,117 @@ def test_retainer_absorbs_one_add_and_bills_the_other() -> None:
     assert invoice.line_items[1].quantity == Decimal("2")
     assert invoice.line_items[1].unit_price == Decimal("150")
     assert invoice.line_items[1].total == Decimal("300")
+    assert invoice.line_items[1].description == CAMPAIGN_PREP
     assert invoice.subtotal == Decimal("2300")
+
+
+def test_retainer_hours_are_listed_against_the_included_hours() -> None:
+    company, agreement, _ = higginbotham()
+    added = [
+        AddedWorkItem(
+            id="certs",
+            title="Certificate automation",
+            disposition=WorkDisposition.retainer,
+            hours=Decimal("5"),
+        ),
+        AddedWorkItem(
+            id="overhead",
+            title="Monthly overhead",
+            disposition=WorkDisposition.retainer,
+            hours=Decimal("1"),
+        ),
+        AddedWorkItem(
+            id="extra",
+            title="Hardening",
+            disposition=WorkDisposition.additional,
+            hours=Decimal("7"),
+        ),
+    ]
+    invoice = draft_retainer_invoice(
+        company,
+        agreement,
+        added,
+        invoice_id="1063",
+        issue_date=date(2026, 11, 15),
+        due_date=date(2026, 12, 1),
+        service_period="February 2027",
+    )
+    description = invoice.line_items[0].description
+    assert "Included hours used: 6 hours of 10 hours." in description
+    assert "* Certificate automation — 5 hours" in description
+    assert "* Monthly overhead — 1 hour" in description
+    assert invoice.line_items[0].total == Decimal("2000")
+    assert invoice.line_items[1].quantity == Decimal("7")
+    assert invoice.subtotal == Decimal("3050")
+
+
+def test_additional_description_is_the_invoice_detail() -> None:
+    company, agreement, _ = higginbotham()
+    detail = "This outage is why the later hardening is on this invoice."
+    added = [
+        AddedWorkItem(
+            id="incident",
+            title="Incident response",
+            description=detail,
+            disposition=WorkDisposition.additional,
+            hours=Decimal("3"),
+        )
+    ]
+    invoice = draft_retainer_invoice(
+        company,
+        agreement,
+        added,
+        invoice_id="1063",
+        issue_date=date(2026, 11, 15),
+        due_date=date(2026, 12, 1),
+    )
+    assert invoice.line_items[1].product == "Incident response"
+    assert invoice.line_items[1].description == detail
+    assert invoice.line_items[1].total == Decimal("450")
+
+
+def test_discount_bills_recorded_hours_at_half_the_additional_rate() -> None:
+    company, agreement, _ = higginbotham()
+    added = [
+        AddedWorkItem(
+            id="cutover",
+            title="Production cutover",
+            description="Twenty hours of host rollout.",
+            disposition=WorkDisposition.discount,
+            hours=Decimal("20"),
+        )
+    ]
+    invoice = draft_retainer_invoice(
+        company,
+        agreement,
+        added,
+        invoice_id="1064",
+        issue_date=date(2026, 12, 15),
+        due_date=date(2027, 1, 1),
+    )
+    line = invoice.line_items[1]
+    assert line.quantity == Decimal("20")
+    assert line.unit_price == agreement.additional_hourly_rate * Decimal("0.5")
+    assert line.total == Decimal("1500")
+    assert "Billed at 50% of the standard rate." in line.description
+    assert "Twenty hours of host rollout." in line.description
+    assert invoice.subtotal == Decimal("3500")
+
+
+def test_discount_work_needs_hours() -> None:
+    company, agreement, _ = higginbotham()
+    added = [
+        AddedWorkItem(id="cutover", title="Production cutover", disposition=WorkDisposition.discount),
+    ]
+    with pytest.raises(ValueError, match="needs hours"):
+        draft_retainer_invoice(
+            company,
+            agreement,
+            added,
+            invoice_id="1064",
+            issue_date=date(2026, 12, 15),
+            due_date=date(2027, 1, 1),
+        )
 
 
 def test_additional_work_needs_hours() -> None:

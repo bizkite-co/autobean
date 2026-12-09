@@ -1,5 +1,6 @@
 import json
 import tomllib
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -85,7 +86,10 @@ def test_higginbotham_file_round_trips() -> None:
     config_record = record.model_copy(update={"added": [], "reimbursements": []})
     assert parse_client_toml(path.read_text(encoding="utf-8")).company == config_record.company
     assert parse_client_toml(path.read_text(encoding="utf-8")).agreement == config_record.agreement
-    assert all(item.disposition in (None, WorkDisposition.retainer, WorkDisposition.additional) for item in record.added)
+    assert all(
+        item.disposition in (None, WorkDisposition.retainer, WorkDisposition.additional, WorkDisposition.discount)
+        for item in record.added
+    )
 
     ups = Reimbursement(
         id="cyberpower-cp1500pfclcd",
@@ -108,6 +112,44 @@ def test_higginbotham_file_round_trips() -> None:
     assert ups.billed is False
     assert isinstance(directory, ClientDirectory)
     assert isinstance(directory, AgreementDirectory)
+
+
+def test_manual_send_date_overwrites_the_scheduled_date(tmp_path: Path) -> None:
+    directory = TomlClientDirectory(tmp_path)
+    client_dir = tmp_path / "higginbotham"
+    pending_dir = client_dir / "invoices" / "pending"
+    pending_dir.mkdir(parents=True)
+    config = TomlClientDirectory().path_for("higginbotham").read_text(encoding="utf-8")
+    (client_dir / "config.toml").write_text(config, encoding="utf-8")
+    (pending_dir / "2026-11.toml").write_text(
+        "\n".join(
+            [
+                "[invoice]",
+                'id = "1063"',
+                "date = 2026-11-15",
+                "due_date = 2026-12-01",
+                'period = "2026-11"',
+                "",
+                "[[added]]",
+                'id = "phase-1"',
+                'title = "Security headers"',
+                'disposition = "additional"',
+                'hours = "7"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    previous = directory.set_issue_date("higginbotham", date(2026, 11, 10))
+    loaded = directory.load("higginbotham")
+
+    assert previous == date(2026, 11, 15)
+    assert loaded.invoice is not None
+    assert loaded.invoice.date == date(2026, 11, 10)
+    assert loaded.invoice.due_date == date(2026, 12, 1)
+    assert loaded.added[0].hours == Decimal("7")
+    assert "date = 2026-11-10" in (pending_dir / "2026-11.toml").read_text(encoding="utf-8")
 
 
 def test_move_pending_to_sent(tmp_path: Path) -> None:
@@ -147,7 +189,7 @@ def test_company_id_must_match_the_file_name(tmp_path: Path) -> None:
         directory.load("other")
 
 
-def test_classify_keeps_retainer_hours_off_the_file(tmp_path: Path) -> None:
+def test_classify_keeps_retainer_hours_on_the_file(tmp_path: Path) -> None:
     directory = TomlClientDirectory(tmp_path)
     record = TomlClientDirectory().load("higginbotham")
     record = record.model_copy(
@@ -166,11 +208,11 @@ def test_classify_keeps_retainer_hours_off_the_file(tmp_path: Path) -> None:
     user_support = next(item for item in loaded.added if item.id == "user-support")
     campaign_prep = next(item for item in loaded.added if item.id == "campaign-prep")
     assert user_support.disposition == WorkDisposition.retainer
-    assert user_support.hours is None
+    assert user_support.hours == Decimal("4")
     assert campaign_prep.hours == Decimal("2")
     user_block = directory.path_for("higginbotham").read_text(encoding="utf-8").split('id = "user-support"', 1)[1]
     user_block = user_block.split("[[added]]", 1)[0]
-    assert "hours" not in user_block
+    assert 'hours = "4"' in user_block
 
 
 def test_interview_writes_a_descriptor(tmp_path: Path) -> None:

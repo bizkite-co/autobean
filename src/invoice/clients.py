@@ -36,6 +36,13 @@ class WorkDisposition(StrEnum):
 
     retainer = "retainer"
     additional = "additional"
+    discount = "discount"
+
+
+# Recorded hours stay on the item. Discount bills them at half the additional rate.
+DISCOUNT_OF_ADDITIONAL = Decimal("0.5")
+HOURLY_DISPOSITIONS = frozenset({WorkDisposition.additional, WorkDisposition.discount})
+CLASSIFY_CHOICES = ("retainer", "additional", "discount", "unclassified")
 
 
 class ClientContact(BaseModel):
@@ -159,6 +166,7 @@ class AddedWorkItem(BaseModel):
 
     id: str
     title: str
+    description: str = ""
     disposition: WorkDisposition | None = None
     hours: Decimal | None = Field(default=None, gt=0)
 
@@ -177,6 +185,11 @@ class AddedWorkItem(BaseModel):
         if not text:
             raise ValueError("must be non-empty")
         return text
+
+    @field_validator("description")
+    @classmethod
+    def description_is_stripped(cls, value: str) -> str:
+        return value.strip()
 
 
 class Agreement(BaseModel):
@@ -374,7 +387,39 @@ def draft_client_invoice(
         service_period=svc_period,
         service_start=svc_start,
         service_end=svc_end,
+        notes=(meta.notes if meta else "") or "",
     )
+
+
+def _hour_label(hours: Decimal) -> str:
+    rendered = format(hours, "f")
+    unit = "hour" if hours == 1 else "hours"
+    return f"{rendered} {unit}"
+
+
+def _retainer_description(agreement: Agreement, added: list[AddedWorkItem], service_period: str) -> str:
+    """Retainer text, with included-hour use listed ahead of the standing work."""
+    included: list[str] = []
+    used = Decimal(0)
+    for item in added:
+        if item.disposition != WorkDisposition.retainer:
+            continue
+        if item.hours is None:
+            included.append(f"* {item.title}")
+            continue
+        used += item.hours
+        included.append(f"* {item.title} — {_hour_label(item.hours)}")
+    standing = [f"* {item.title}" for item in agreement.regular_work]
+    parts: list[str] = []
+    if service_period:
+        parts.append(f"Monthly retainer fee for {service_period}.")
+    if used:
+        parts.append(f"Included hours used: {_hour_label(used)} of {_hour_label(agreement.included_hours)}.")
+    if included:
+        parts.append("# Included this period\n\n" + "\n".join(included))
+    if standing:
+        parts.append("# Work performed\n\n" + "\n".join(standing))
+    return "\n\n".join(parts)
 
 
 def draft_retainer_invoice(
@@ -392,6 +437,7 @@ def draft_retainer_invoice(
     service_start: dt.date | None = None,
     service_end: dt.date | None = None,
     payment_methods: list[str] | None = None,
+    notes: str = "",
 ) -> Invoice:
     """One retainer line, hourly lines, and reimbursement lines that have tax."""
     if agreement.company_id != company.id:
@@ -400,10 +446,10 @@ def draft_retainer_invoice(
     if unclassified:
         raise ValueError(f"classify added work before billing: {unclassified}")
     missing_hours = [
-        item.title for item in added if item.disposition == WorkDisposition.additional and item.hours is None
+        item.title for item in added if item.disposition in HOURLY_DISPOSITIONS and item.hours is None
     ]
     if missing_hours:
-        raise ValueError(f"additional work needs hours: {missing_hours}")
+        raise ValueError(f"added work needs hours: {missing_hours}")
     charges = reimbursements or []
     open_charges = [item for item in charges if not item.billed]
     needs_tax = [item.title for item in open_charges if item.tax is None]
@@ -414,13 +460,7 @@ def draft_retainer_invoice(
         raise ValueError(f"reimbursement needs shipping: {needs_shipping}")
 
     recipients = mail_recipients(company)
-    retainer_items = [item.title for item in agreement.regular_work]
-    retainer_items.extend(item.title for item in added if item.disposition == WorkDisposition.retainer)
-    work_section = "# Work Performed\n\n" + "\n".join(f"* {title}" for title in retainer_items)
-    if service_period:
-        description = f"Monthly retainer fee for {service_period}.\n\n{work_section}"
-    else:
-        description = work_section
+    description = _retainer_description(agreement, added, service_period)
     lines = [
         LineItem(
             product="Retainer",
@@ -430,15 +470,22 @@ def draft_retainer_invoice(
         )
     ]
     for item in added:
-        if item.disposition != WorkDisposition.additional:
+        if item.disposition not in HOURLY_DISPOSITIONS:
             continue
         assert item.hours is not None
+        unit_price = agreement.additional_hourly_rate
+        detail = item.description or item.title
+        if item.disposition == WorkDisposition.discount:
+            unit_price = unit_price * DISCOUNT_OF_ADDITIONAL
+            note = "Billed at 50% of the standard rate."
+            if note not in detail:
+                detail = f"{detail}\n\n{note}"
         lines.append(
             LineItem(
                 product=item.title,
-                description=item.title,
+                description=detail,
                 quantity=item.hours,
-                unit_price=agreement.additional_hourly_rate,
+                unit_price=unit_price,
             )
         )
     for charge in charges:
@@ -482,4 +529,5 @@ def draft_retainer_invoice(
         service_start=service_start,
         service_end=service_end,
         payment_methods=payment_methods or agreement.payment_methods,
+        notes=notes,
     )

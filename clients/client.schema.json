@@ -248,13 +248,17 @@
             "minLength": 1
           },
           "title": { "type": "string", "minLength": 1 },
+          "description": {
+            "description": "Client-facing detail. The title is the line name.",
+            "type": "string"
+          },
           "disposition": {
-            "description": "retainer folds into the fee. additional is billed at the hourly rate.",
+            "description": "retainer folds into the fee. additional is billed at the hourly rate. discount bills the same hours at half that rate.",
             "type": "string",
-            "enum": ["retainer", "additional"]
+            "enum": ["retainer", "additional", "discount"]
           },
           "hours": {
-            "description": "Required by billing when disposition is additional. Quote fractions, such as \"1.5\".",
+            "description": "Required by billing when disposition is additional or discount. Quote fractions, such as \"1.5\". The recorded hours stay whole; discount changes the rate.",
             "allOf": [{ "$ref": "#/$defs/money" }]
           }
         }

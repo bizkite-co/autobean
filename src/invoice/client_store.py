@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 from src.invoice.clients import (
+    CLASSIFY_CHOICES,
+    HOURLY_DISPOSITIONS,
     AddedWorkItem,
     Agreement,
     BillingCadence,
@@ -198,6 +201,21 @@ class TomlClientDirectory:
         path.write_text(render_client_toml(record), encoding="utf-8")
         return path
 
+    def set_issue_date(self, company_id: str, issued_on: date) -> date | None:
+        """Store the date a manual send will print. Returns the previous date."""
+        record = self.load(company_id)
+        if record.invoice is None:
+            raise ValueError(f"{company_id} has no pending invoice")
+        previous = record.invoice.date
+        due = record.invoice.due_date
+        if due is not None and due < issued_on:
+            raise ValueError(f"due date {due.isoformat()} is before {issued_on.isoformat()}")
+        if previous == issued_on:
+            return previous
+        updated = record.model_copy(update={"invoice": record.invoice.model_copy(update={"date": issued_on})})
+        self.save(updated)
+        return previous
+
     def move_pending_to_sent(self, company_id: str, year: int | str, filename: str) -> list[Path]:
         """Move pending/*.toml to invoices/sent/{year}/{filename} once billed/sent."""
         slug = company_id.strip()
@@ -253,8 +271,8 @@ def review_client(record: ClientRecord) -> list[str]:
     for work in record.added:
         if work.disposition is None:
             notes.append(f"unclassified added work: {work.title}")
-        elif work.disposition == WorkDisposition.additional and work.hours is None:
-            notes.append(f"additional work needs hours: {work.title}")
+        elif work.disposition in HOURLY_DISPOSITIONS and work.hours is None:
+            notes.append(f"{work.disposition.value} work needs hours: {work.title}")
     for charge in record.reimbursements:
         if charge.billed:
             continue
@@ -273,8 +291,8 @@ def classify_added(
     disposition: WorkDisposition | None,
     hours: Decimal | None = None,
 ) -> ClientRecord:
-    """Set one added item. Retainer and unclassified work do not keep hours."""
-    if disposition != WorkDisposition.additional:
+    """Set one added item. Retainer hours count against the included hours."""
+    if disposition is None:
         hours = None
     found = False
     added: list[AddedWorkItem] = []
@@ -324,18 +342,18 @@ def interview_classification(
     ask: Ask,
     note: Callable[[str], None] = lambda _message: None,
 ) -> ClientRecord:
-    """Ask retainer, additional, or unclassified for each added item."""
+    """Ask retainer, additional, discount, or unclassified for each added item."""
     updated = record
     for item in record.added:
         current = item.disposition.value if item.disposition else "unclassified"
         choice = ask.choose(
             item.title,
-            ("retainer", "additional", "unclassified"),
+            CLASSIFY_CHOICES,
             default=current,
         )
         disposition = None if choice == "unclassified" else WorkDisposition(choice)
         hours = None
-        if disposition == WorkDisposition.additional:
+        if disposition in HOURLY_DISPOSITIONS:
             default_hours = format(item.hours, "f") if item.hours is not None else ""
             hours = _ask_decimal(ask, note, f"Hours for {item.title}", default=default_hours)
         updated = classify_added(updated, item.id, disposition, hours)
@@ -424,6 +442,8 @@ def _reimbursement_lines(item: Reimbursement) -> list[str]:
 
 def _added_lines(item: AddedWorkItem) -> list[str]:
     lines = ["[[added]]", _field("id", item.id), _field("title", item.title)]
+    if item.description:
+        lines.append(_field("description", item.description))
     if item.disposition is not None:
         lines.append(_field("disposition", item.disposition.value))
     if item.hours is not None:
