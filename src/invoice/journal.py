@@ -7,6 +7,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.books import ledger_dir
+
 if TYPE_CHECKING:
     from src.invoice.models import Invoice
 
@@ -85,7 +87,7 @@ def append_to_journal(
     ledger_path: Path | None = None,
 ) -> Path:
     """Append a Beancount transaction block to the ledger file."""
-    path = ledger_path or (Path("ledger") / "invoices.beancount")
+    path = ledger_path or (ledger_dir() / "invoices.beancount")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         existing = path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -106,7 +108,7 @@ def log_invoice_event(
     log_path: Path | None = None,
 ) -> Path:
     """Append a timestamped log line to the invoice execution journal."""
-    path = log_path or (Path("ledger") / "invoice_activity.log")
+    path = log_path or (ledger_dir() / "invoice_activity.log")
     timestamp = dt.datetime.now(dt.timezone.utc).isoformat()
     line = f"[{timestamp}] {message.strip()}\n"
     try:

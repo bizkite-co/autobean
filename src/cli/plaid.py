@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime
-from pathlib import Path
-from typing import Any
 
 import rich_click as click
 from rich.panel import Panel
@@ -14,15 +11,13 @@ from rich.text import Text
 
 from src.adapters.beancount_target import format_transactions
 from src.adapters.plaid_source import PlaidClientFactory
+from src.bank.credentials import plaid_credentials
 from src.bank.link_server import run_plaid_link_server
 from src.bank.service import BankAccountInfo, DefaultBankConnectionService
+from src.books import ensure_book_environment, ledger_dir, state_dir
 from src.cli.console import console
 from src.cli.stores import LocalCursorStore, LocalDedupStore
 from src.orchestrator.sync import PlaidSyncOrchestrator, SyncResult
-
-LEDGER_DIR = Path("ledger")
-DATA_DIR = ".autobean"
-
 
 def _write_ledger(result: SyncResult) -> str:
     import datetime as dt
@@ -34,7 +29,7 @@ def _write_ledger(result: SyncResult) -> str:
     journal = format_transactions(entries)
     date_str = dt.datetime.now(dt.UTC).strftime("%Y/%m/%d")
     key = f"{date_str}/plaid.beancount"
-    path = LEDGER_DIR / key
+    path = ledger_dir() / key
     path.parent.mkdir(parents=True, exist_ok=True)
 
     if path.exists():
@@ -48,9 +43,8 @@ def _write_ledger(result: SyncResult) -> str:
 
 def run_plaid_sync() -> None:
     """Core synchronization execution."""
-    client_id = os.environ.get("PLAID_CLIENT_ID")
-    secret = os.environ.get("PLAID_SECRET")
-    environment = os.environ.get("PLAID_ENVIRONMENT", "sandbox")
+    ensure_book_environment()
+    client_id, secret, environment = plaid_credentials()
 
     if not client_id or not secret:
         console.print(
@@ -69,8 +63,8 @@ def run_plaid_sync() -> None:
         console.print(f"Error initializing Plaid client: [error]{exc}[/]")
         return
 
-    cursor_store = LocalCursorStore(data_dir=DATA_DIR)
-    dedup_store = LocalDedupStore(data_dir=DATA_DIR)
+    cursor_store = LocalCursorStore(data_dir=str(state_dir()))
+    dedup_store = LocalDedupStore(data_dir=str(state_dir()))
 
     orchestrator = PlaidSyncOrchestrator(
         plaid_client=client,
@@ -137,13 +131,33 @@ def plaid_sync() -> None:
     run_plaid_sync()
 
 
-@plaid_group.command("connect")
-@click.option("--sandbox", is_flag=True, help="Instantly connect fresh sandbox test accounts without a browser.")
-@click.option("--port", default=4321, show_default=True, type=int, help="Port for local Plaid Link callback server.")
-@click.option("--replace", is_flag=True, help="Replace existing accounts instead of appending.")
-def plaid_connect(sandbox: bool, port: int, replace: bool) -> None:
-    """Connect a new bank account via Plaid Link (browser or sandbox)."""
+@plaid_group.command("status")
+def plaid_status() -> None:
+    """Check whether the sandbox and production keys are accepted."""
+    from src.bank.status import ENVIRONMENTS, probe_environment
+
+    for environment in ENVIRONMENTS:
+        try:
+            probe = probe_environment(environment)
+        except Exception as exc:
+            console.print(f"[error]{environment}:[/] {exc}")
+            continue
+        verdict = "[success]accepted[/]" if probe.accepted else "[error]rejected[/]"
+        console.print(f"{probe.environment} {verdict}  {probe.host}")
+        console.print(f"  client id: {probe.client_id_shape}")
+        console.print(f"  secret: {probe.secret_shape}")
+        if probe.error_code or probe.error_message:
+            console.print(f"  {probe.http_status} {probe.error_code}: {probe.error_message}")
+        link = "[success]link token accepted[/]" if probe.link_accepted else "[error]link token rejected[/]"
+        console.print(f"  {link}")
+        if probe.link_error_code or probe.link_error_message:
+            console.print(f"  {probe.link_http_status} {probe.link_error_code}: {probe.link_error_message}")
+
+
+def connect_plaid_account(sandbox: bool = False, port: int = 4321, replace: bool = False) -> None:
+    """Connect a bank account. The TUI calls this directly. The Click command wraps it."""
     try:
+        ensure_book_environment()
         service = DefaultBankConnectionService()
     except Exception as exc:
         console.print(f"[error]Error initializing bank service:[/] {exc}")
@@ -204,11 +218,17 @@ def plaid_connect(sandbox: bool, port: int, replace: bool) -> None:
         console.print(f"[error]Failed to exchange token or register accounts:[/] {exc}")
 
 
-@plaid_group.command("reconnect")
-@click.argument("token", required=False)
+@plaid_group.command("connect")
+@click.option("--sandbox", is_flag=True, help="Instantly connect fresh sandbox test accounts without a browser.")
 @click.option("--port", default=4321, show_default=True, type=int, help="Port for local Plaid Link callback server.")
-def plaid_reconnect(token: str | None, port: int) -> None:
-    """Reconnect or resolve ITEM_LOGIN_REQUIRED for a bank item in update mode."""
+@click.option("--replace", is_flag=True, help="Replace existing accounts instead of appending.")
+def plaid_connect(sandbox: bool, port: int, replace: bool) -> None:
+    """Connect a new bank account via Plaid Link (browser or sandbox)."""
+    connect_plaid_account(sandbox=sandbox, port=port, replace=replace)
+
+
+def reconnect_plaid_account(token: str | None = None, port: int = 4321) -> None:
+    """Re-authenticate a connected item. The TUI calls this directly."""
     try:
         service = DefaultBankConnectionService()
     except Exception as exc:
@@ -239,6 +259,14 @@ def plaid_reconnect(token: str | None, port: int) -> None:
         return
 
     console.print("[success]✓ Re-authentication complete! You can now run [bold cyan]ab plaid[/] to sync.[/]")
+
+
+@plaid_group.command("reconnect")
+@click.argument("token", required=False)
+@click.option("--port", default=4321, show_default=True, type=int, help="Port for local Plaid Link callback server.")
+def plaid_reconnect(token: str | None, port: int) -> None:
+    """Reconnect or resolve ITEM_LOGIN_REQUIRED for a bank item in update mode."""
+    reconnect_plaid_account(token=token, port=port)
 
 
 @plaid_group.command("accounts")
