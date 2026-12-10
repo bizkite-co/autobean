@@ -86,6 +86,8 @@ class ClientCompany(BaseModel):
     contacts: list[ClientContact] = Field(default_factory=list)
     cocli_domain: str = ""
     address_lines: list[str] = Field(default_factory=list)
+    email_opening: str = ""
+    bank_aliases: list[str] = Field(default_factory=list)
 
     @field_validator("id", "name")
     @classmethod
@@ -99,6 +101,16 @@ class ClientCompany(BaseModel):
     @classmethod
     def domain_is_stripped(cls, value: str) -> str:
         return value.strip().lower()
+
+    @field_validator("email_opening")
+    @classmethod
+    def opening_is_stripped(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("bank_aliases")
+    @classmethod
+    def aliases_are_stripped(cls, value: list[str]) -> list[str]:
+        return [item.strip() for item in value if item.strip()]
 
 
 class IncludedService(BaseModel):
@@ -530,4 +542,5 @@ def draft_retainer_invoice(
         service_end=service_end,
         payment_methods=payment_methods or agreement.payment_methods,
         notes=notes,
+        opening=company.email_opening,
     )

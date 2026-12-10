@@ -31,9 +31,15 @@ def _format_transaction_amount(txn: Transaction) -> Text:
     if not txn.postings:
         return Text("—", style="dim")
 
-    # Look for the primary cash / bank / asset leg if present, else first posting
+    # The bank deposit is the amount the user was paid. A receivable is not cash.
+    bank_postings = [p for p in txn.postings if p.account.to_string().startswith("Assets:Bank")]
     asset_postings = [p for p in txn.postings if p.account.root == "Assets"]
-    primary = asset_postings[0] if asset_postings else txn.postings[0]
+    if bank_postings:
+        primary = bank_postings[0]
+    elif asset_postings:
+        primary = asset_postings[0]
+    else:
+        primary = txn.postings[0]
 
     num = primary.units.number
     curr = primary.units.currency

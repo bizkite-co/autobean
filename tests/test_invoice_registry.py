@@ -90,6 +90,52 @@ def test_ensure_datapackage(tmp_path: Path) -> None:
     assert '"invoices.usv"' in text
 
 
+def test_registry_amount_follows_the_invoice_file(tmp_path: Path) -> None:
+    client_dir = tmp_path / "acme"
+    invoices = client_dir / "invoices"
+    sent = invoices / "sent" / "2026"
+    sent.mkdir(parents=True)
+    config = TomlClientDirectory().path_for("acme").read_text(encoding="utf-8")
+    (client_dir / "config.toml").write_text(config.replace("acme", "acme"), encoding="utf-8")
+    (sent / "2001.toml").write_text(
+        "\n".join(
+            [
+                "[invoice]",
+                'id = "2001"',
+                "date = 2026-11-10",
+                "due_date = 2026-12-01",
+                'period = "2026-11"',
+                "",
+                "[[added]]",
+                'id = "extra"',
+                'title = "Extra"',
+                'disposition = "additional"',
+                'hours = "2"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    write_registry(
+        invoices / "invoices.usv",
+        [
+            InvoiceRegistryEntry(
+                invoice_id="2001",
+                period="2026-11",
+                issue_date=date(2026, 11, 15),
+                due_date=date(2026, 12, 1),
+                amount=Decimal("2000.00"),
+                status="sent",
+                file_path="sent/2026/2001.toml",
+            )
+        ],
+    )
+
+    entries = get_client_invoices("acme", tmp_path)
+    assert entries[0].amount == Decimal("2300.00")
+    assert read_registry(invoices / "invoices.usv")[0].amount == Decimal("2300.00")
+
+
 def test_acme_invoices_registry() -> None:
     entries = get_client_invoices("acme")
     assert len(entries) >= 2
@@ -98,7 +144,7 @@ def test_acme_invoices_registry() -> None:
     assert "1062" in ids
     e1061 = next(e for e in entries if e.invoice_id == "1061")
     assert e1061.status == "paid"
-    assert "paid/2026/1061.toml" in e1061.file_path
+    assert "paid/2026/1061/1061.toml" in e1061.file_path
 
 
 def test_get_next_invoice_id() -> None:
@@ -142,7 +188,14 @@ def test_invoice_manager_transitions_and_pdf_archiving(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    manager = DefaultInvoiceManager(clients_root=tmp_path)
+    journal = tmp_path / "invoices.beancount"
+    real_journal = Path("ledger/invoices.beancount")
+    real_before = real_journal.read_text(encoding="utf-8") if real_journal.is_file() else ""
+    manager = DefaultInvoiceManager(
+        clients_root=tmp_path,
+        journal_path=journal,
+        activity_log_path=tmp_path / "activity.log",
+    )
     assert isinstance(manager, InvoiceManager)
 
     # 1. Create pending invoice
@@ -155,35 +208,50 @@ def test_invoice_manager_transitions_and_pdf_archiving(tmp_path: Path) -> None:
     )
     assert p_path.is_file()
     assert entry.status == "pending"
+    (p_path.parent / "2026-11-supplement.toml").write_text(
+        'invoice_id = "2001"\ninvoice_file = "2026-11.toml"\n',
+        encoding="utf-8",
+    )
+    (p_path.parent / "2026-11-scope-comparison.md").write_text("scope\n", encoding="utf-8")
 
     # 2. Mark sent with PDF bytes
     mock_pdf = b"%PDF-1.4 mock invoice binary"
     sent_toml = manager.mark_sent("acme", "2001", pdf_bytes=mock_pdf)
     assert sent_toml.is_file()
-    assert "sent/2026/2001.toml" in str(sent_toml)
+    assert "sent/2026/2001/2001.toml" in str(sent_toml)
     assert not p_path.exists()
     sent_pdf = sent_toml.with_suffix(".pdf")
     assert sent_pdf.is_file()
     assert sent_pdf.read_bytes() == mock_pdf
+    supplement = (sent_toml.parent / "2026-11-supplement.toml").read_text(encoding="utf-8")
+    assert supplement.count('invoice_file = "2001.toml"') == 1
+    assert (sent_toml.parent / "2026-11-scope-comparison.md").is_file()
+    assert not (p_path.parent / "2026-11-supplement.toml").exists()
 
     entries = manager.list_invoices("acme")
     assert entries[0].status == "sent"
-    assert "sent/2026/2001.toml" in entries[0].file_path
+    assert "sent/2026/2001/2001.toml" in entries[0].file_path
 
     # 3. Mark paid (moving both TOML and PDF)
     paid_toml = manager.mark_paid("acme", "2001")
     assert paid_toml.is_file()
-    assert "paid/2026/2001.toml" in str(paid_toml)
+    assert "paid/2026/2001/2001.toml" in str(paid_toml)
     assert not sent_toml.exists()
     assert not sent_pdf.exists()
 
     paid_pdf = paid_toml.with_suffix(".pdf")
     assert paid_pdf.is_file()
     assert paid_pdf.read_bytes() == mock_pdf
+    assert (paid_toml.parent / "2026-11-supplement.toml").is_file()
+    assert (paid_toml.parent / "2026-11-scope-comparison.md").is_file()
 
     entries_after = manager.list_invoices("acme")
     assert entries_after[0].status == "paid"
-    assert "paid/2026/2001.toml" in entries_after[0].file_path
+    assert "paid/2026/2001/2001.toml" in entries_after[0].file_path
+    assert 'Payment for Invoice 2001' in journal.read_text(encoding="utf-8")
+    real_after = real_journal.read_text(encoding="utf-8") if real_journal.is_file() else ""
+    assert real_after == real_before
+    assert "Invoice 2001" not in real_after
 
 
 def test_cli_invoice_commands() -> None:

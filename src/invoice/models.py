@@ -132,6 +132,7 @@ class Invoice(BaseModel):
     client_email: str = ""
     line_items: list[LineItem] = Field(default_factory=list)
     notes: str = ""
+    opening: str = ""
     issuer: Party | None = None
     bill_to: Party | None = None
     payment_methods: list[str] = Field(default_factory=list)

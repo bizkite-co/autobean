@@ -366,6 +366,10 @@ def _company_lines(company: ClientCompany) -> list[str]:
         lines.append(_field("cocli_domain", company.cocli_domain))
     if company.address_lines:
         lines.append(f"address_lines = {json.dumps(company.address_lines)}")
+    if company.email_opening:
+        lines.append(_field("email_opening", company.email_opening))
+    if company.bank_aliases:
+        lines.append(f"bank_aliases = {json.dumps(company.bank_aliases)}")
     for contact in company.contacts:
         lines.extend(["", "[[company.contacts]]", *_contact_lines(contact)])
     return lines

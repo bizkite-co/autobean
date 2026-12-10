@@ -17,14 +17,14 @@ from src.invoice.supplement import (
 def test_pending_acme_supplement_links_all_invoice_lines() -> None:
     invoice_path = (
         Path(__file__).parents[1]
-        / "clients/acme/invoices/pending/2026-12.toml"
+        / "clients/acme/invoices/sent/2026/1064/1064.toml"
     )
 
     supplement = load_linked_invoice_supplement(invoice_path)
 
     assert supplement.invoice_id == "1064"
     assert len(supplement.line_items) == 18
-    assert supplement.total_hours == Decimal("114")
+    assert supplement.total_hours == Decimal("103")
 
 
 @pytest.mark.parametrize("line_id", ["Upper", "two words", "double--dash", "punctuation!", "café"])

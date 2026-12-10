@@ -27,6 +27,7 @@ class HoursBasis(StrEnum):
 class Confidence(StrEnum):
     high = "high"
     medium = "medium"
+    medium_low = "medium-low"
     low = "low"
     unassessed = "unassessed"
 

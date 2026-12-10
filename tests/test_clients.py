@@ -43,6 +43,20 @@ def acme() -> tuple[ClientCompany, Agreement, list[AddedWorkItem]]:
     return record.company, record.agreement, record.added
 
 
+def test_client_email_opening_is_copied_onto_the_invoice() -> None:
+    company, agreement, added = acme()
+    assert company.email_opening.startswith("Please confirm that you received this invoice.")
+    invoice = draft_retainer_invoice(
+        company,
+        agreement,
+        [],
+        invoice_id="1064",
+        issue_date=date(2026, 12, 15),
+        due_date=date(2027, 1, 1),
+    )
+    assert invoice.opening == company.email_opening
+
+
 def test_acme_agreement_and_recipients() -> None:
     company, agreement, added = acme()
     recipients = mail_recipients(company)

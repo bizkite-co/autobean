@@ -20,10 +20,7 @@ from src.invoice.clients import (
     WorkDisposition,
     add_added_work,
 )
-from src.invoice.journal import (
-    format_invoice_issued_beancount,
-    format_invoice_paid_beancount,
-)
+from src.invoice.journal import format_invoice_paid_beancount
 from src.invoice.registry import get_client_invoices_dir
 from src.invoice.reports import generate_invoice_summary
 from src.invoice.service import DefaultInvoiceManager
@@ -369,13 +366,18 @@ def invoice_journal(company_id: str, invoice_id: str, paid: bool, amount: str | 
     from src.invoice.mail import client_test_invoice
 
     invoice_obj = client_test_invoice(company_id, invoice_id=invoice_id)
-    if paid:
-        amt = Decimal(amount) if amount else invoice_obj.subtotal
-        output = format_invoice_paid_beancount(invoice_id, company_id, amt, date.today())
+    console.print("Nothing is posted when the invoice is emailed. This entry is recorded when it is paid.")
+    if paid and amount:
+        output = format_invoice_paid_beancount(invoice_id, company_id, Decimal(amount), date.today())
     else:
-        output = format_invoice_issued_beancount(invoice_obj, company_id)
-
-    console.print(output, markup=False)
+        output = format_invoice_paid_beancount(
+            invoice_id,
+            company_id,
+            invoice_obj.subtotal,
+            date.today(),
+            invoice=invoice_obj,
+        )
+    console.print(output, markup=False, emoji=False)
 
 
 @invoice.command("send")

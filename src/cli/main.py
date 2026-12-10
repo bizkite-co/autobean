@@ -239,6 +239,8 @@ from src.cli.invoices import invoice
 cli.add_command(invoice)
 from src.cli.ledger import ledger
 cli.add_command(ledger)
+from src.cli.reconcile import reconcile_group
+cli.add_command(reconcile_group)
 
 
 

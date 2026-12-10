@@ -38,6 +38,15 @@
           "type": "array",
           "items": { "type": "string" }
         },
+        "email_opening": {
+          "description": "First paragraph of this client's invoice email, after the greeting. A note on one invoice stays in that invoice's notes field.",
+          "type": "string"
+        },
+        "bank_aliases": {
+          "description": "Text that appears in a bank deposit description for this client. The reconciler requires one of these, or the company name, before it will match a payment.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "contacts": {
           "description": "People and mailboxes. One contact should use invoice route to.",
           "type": "array",

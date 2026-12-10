@@ -23,7 +23,7 @@
           "line_item_id": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
           "hours_billed": { "type": "number", "minimum": 0 },
           "hours_basis": { "enum": ["contemporaneous_time_record", "retrospective_estimate", "fixed_fee_or_no_hours"] },
-          "confidence": { "enum": ["high", "medium", "low", "unassessed"] },
+          "confidence": { "enum": ["high", "medium", "medium-low", "low", "unassessed"] },
           "justification": { "type": "string", "minLength": 1 },
           "evidence": {
             "type": "array",

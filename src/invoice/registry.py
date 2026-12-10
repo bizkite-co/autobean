@@ -134,11 +134,95 @@ def get_client_invoices_dir(company_id: str, clients_root: Path | None = None) -
     return root / company_id.strip() / "invoices"
 
 
+def draft_invoice_document(
+    company_id: str,
+    document: Path,
+    clients_root: Path | None = None,
+) -> Any:
+    """Draft one invoice file against the client's standing agreement.
+
+    Raises ValueError when the file is missing, invalid, or not billable yet.
+    """
+    import tomllib
+
+    from src.invoice.client_store import TomlClientDirectory, parse_client_toml
+    from src.invoice.clients import (
+        AddedWorkItem,
+        PendingInvoiceMetadata,
+        Reimbursement,
+        draft_client_invoice,
+    )
+    from src.invoice.models import Invoice
+
+    root = clients_root or default_clients_dir()
+    config_path = TomlClientDirectory(root).root / company_id.strip() / "config.toml"
+    if not config_path.is_file():
+        raise ValueError(f"no client descriptor for {company_id}")
+    if not document.is_file():
+        raise ValueError(f"invoice file is missing: {document}")
+    try:
+        standing = parse_client_toml(config_path.read_text(encoding="utf-8"), source=str(config_path))
+        raw = tomllib.loads(document.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{document}: {exc}") from exc
+    invoice_raw = raw.get("invoice")
+    if not isinstance(invoice_raw, dict):
+        raise ValueError(f"{document}: missing [invoice]")
+    inv_data = dict(invoice_raw)
+    if "id" in inv_data:
+        inv_data["id"] = str(inv_data["id"])
+    meta = PendingInvoiceMetadata.model_validate(inv_data)
+    if meta.id is None or meta.date is None or meta.due_date is None:
+        raise ValueError(f"{document}: invoice needs an id, date, and due date")
+    added = [AddedWorkItem.model_validate(item) for item in raw.get("added", [])]
+    reimbursements = [Reimbursement.model_validate(item) for item in raw.get("reimbursement", [])]
+    drafted: Invoice = draft_client_invoice(
+        standing.model_copy(update={"added": added, "reimbursements": reimbursements, "invoice": meta}),
+        invoice_id=meta.id,
+        issue_date=meta.date,
+        due_date=meta.due_date,
+    )
+    return drafted
+
+
+def billed_total_for_document(
+    company_id: str,
+    document: Path,
+    clients_root: Path | None = None,
+) -> Decimal | None:
+    """Draft the invoice file and return its total.
+
+    The registry used to store the retainer fee from the day the row was
+    created. Line items added later live only in the TOML. Unclassified work
+    is not a total yet, so this returns None and the stored amount stays.
+    """
+    try:
+        return draft_invoice_document(company_id, document, clients_root).subtotal
+    except (OSError, ValueError):
+        return None
+
+
 def get_client_invoices(company_id: str, clients_root: Path | None = None) -> list[InvoiceRegistryEntry]:
-    """Return all invoice records in a client's invoices.usv."""
+    """Return all invoice records in a client's invoices.usv.
+
+    Amounts are taken from the invoice file when that file can be drafted.
+    A row that still shows the original retainer fee is rewritten.
+    """
     invoices_dir = get_client_invoices_dir(company_id, clients_root)
     usv_path = invoices_dir / "invoices.usv"
-    return read_registry(usv_path)
+    entries = read_registry(usv_path)
+    refreshed: list[InvoiceRegistryEntry] = []
+    changed = False
+    for entry in entries:
+        document = invoices_dir / entry.file_path
+        total = billed_total_for_document(company_id, document, clients_root)
+        if total is not None and total != entry.amount:
+            entry = entry.model_copy(update={"amount": total})
+            changed = True
+        refreshed.append(entry)
+    if changed:
+        write_registry(usv_path, refreshed)
+    return refreshed
 
 
 def record_invoice_in_registry(

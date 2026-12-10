@@ -37,7 +37,8 @@ def test_beancount_formatting() -> None:
     paid = format_invoice_paid_beancount("1062", "acme", Decimal("2258.55"), date(2026, 10, 25))
     assert '2026-10-25 * "acme" "Payment for Invoice 1062"' in paid
     assert "Assets:Bank:Checking  2,258.55 USD" in paid
-    assert "Assets:AccountsReceivable:Acme  -2,258.55 USD" in paid
+    assert "Income:Consulting:Acme  -2,258.55 USD" in paid
+    assert "AccountsReceivable" not in paid
 
 
 def test_process_due_invoices_dry_run(tmp_path: Path) -> None:
@@ -47,7 +48,11 @@ def test_process_due_invoices_dry_run(tmp_path: Path) -> None:
         TomlClientDirectory().path_for("acme").read_text(encoding="utf-8").replace("acme", "acme"),
         encoding="utf-8",
     )
-    manager = DefaultInvoiceManager(clients_root=tmp_path)
+    manager = DefaultInvoiceManager(
+        clients_root=tmp_path,
+        journal_path=tmp_path / "invoices.beancount",
+        activity_log_path=tmp_path / "activity.log",
+    )
     manager.create_invoice(
         "acme",
         invoice_id="1062",
@@ -76,4 +81,6 @@ def test_cli_invoice_report_and_journal() -> None:
 
     res_journal = runner.invoke(invoice, ["journal", "acme", "1062"])
     assert res_journal.exit_code == 0
-    assert "Assets:AccountsReceivable:Acme" in res_journal.output
+    assert "Checking" in res_journal.output
+    assert "Income:Consulting:Acme" in res_journal.output
+    assert "AccountsReceivable" not in res_journal.output
