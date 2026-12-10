@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any, Protocol
 
 from plaid.api.plaid_api import PlaidApi
@@ -16,6 +15,7 @@ from plaid.model.sandbox_public_token_create_request import SandboxPublicTokenCr
 from pydantic import BaseModel
 
 from src.adapters.plaid_source import PlaidClientFactory
+from src.bank.credentials import plaid_credentials
 from src.bank.store import AccountsStore
 
 
@@ -110,9 +110,7 @@ class DefaultBankConnectionService:
         if client is not None:
             self._client = client
         else:
-            client_id = os.environ.get("PLAID_CLIENT_ID", "")
-            secret = os.environ.get("PLAID_SECRET", "")
-            environment = os.environ.get("PLAID_ENVIRONMENT", "sandbox")
+            client_id, secret, environment = plaid_credentials()
             if not client_id or not secret:
                 raise ValueError("Missing PLAID_CLIENT_ID or PLAID_SECRET in environment")
             self._client = PlaidClientFactory.create_client(

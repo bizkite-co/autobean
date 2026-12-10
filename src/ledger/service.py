@@ -13,6 +13,7 @@ from beancount.loader import load_file
 from pydantic import BaseModel, Field
 
 from src.adapters.beancount_target import beancount_to_transaction
+from src.books import ledger_dir as default_ledger_dir
 from src.models.amount import Amount
 from src.models.transaction import Transaction
 
@@ -38,8 +39,8 @@ class LedgerService(Protocol):
 class DefaultLedgerService:
     """Standard filesystem-backed LedgerService reading from the ledger directory."""
 
-    def __init__(self, ledger_dir: Path | str = "ledger") -> None:
-        self.ledger_dir = Path(ledger_dir)
+    def __init__(self, ledger_dir: Path | str | None = None) -> None:
+        self.ledger_dir = Path(ledger_dir) if ledger_dir is not None else default_ledger_dir()
 
     def _collect_beancount_files(self) -> list[Path]:
         if not self.ledger_dir.exists():

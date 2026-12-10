@@ -10,6 +10,7 @@ import rich_click as click
 from rich.box import Box
 
 from src.adapters.plaid_source import PlaidClientFactory
+from src.books import ledger_dir
 from src.cli.clients import register as register_clients
 from src.cli.console import console
 from src.cli.plaid import plaid_group, run_plaid_sync
@@ -25,9 +26,7 @@ click.rich_click.STYLE_OPTIONS_PANEL_PADDING = (0, 0)
 click.rich_click.STYLE_COMMANDS_PANEL_PADDING = (0, 0)
 click.rich_click.MAX_WIDTH = 88
 
-LEDGER_DIR = Path("ledger")
-CONFIG_PATH = Path("config/accounts.json")
-DATA_DIR = ".autobean"
+
 
 
 def _parse_csv(source: str, filepath: str) -> list[Any]:
@@ -56,7 +55,7 @@ def _write_csv_journal(source: str, transactions: list[Any]) -> str:
     journal = format_transactions(transactions)
     date_str = dt.datetime.now(dt.UTC).strftime("%Y/%m/%d")
     key = f"{date_str}/{source}.beancount"
-    path = LEDGER_DIR / key
+    path = ledger_dir() / key
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(journal)
     return str(path)
@@ -148,7 +147,7 @@ def run() -> None:
 @cli.command()
 def check() -> None:
     """Validate the ledger with bean-check."""
-    ledger_file = LEDGER_DIR / "main.beancount"
+    ledger_file = ledger_dir() / "main.beancount"
     if not ledger_file.exists():
         console.print(f"Ledger not found: [warning]{ledger_file}[/]", style="error")
         sys.exit(1)

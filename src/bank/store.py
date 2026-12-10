@@ -6,12 +6,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-DEFAULT_CONFIG_PATH = Path("config/accounts.json")
+from src.books import accounts_path
 
 
 class AccountsStore:
-    def __init__(self, config_path: Path | str = DEFAULT_CONFIG_PATH) -> None:
-        self.config_path = Path(config_path)
+    def __init__(self, config_path: Path | str | None = None) -> None:
+        self.config_path = Path(config_path) if config_path is not None else accounts_path()
 
     def load_accounts(self) -> list[dict[str, Any]]:
         if not self.config_path.exists():
