@@ -1,6 +1,6 @@
 [project]
 name = "abean"
-version = "0.1.5"
+version = "0.1.6"
 description = "Automated accounting with Beancount + Plaid + AWS"
 requires-python = ">=3.12"
 dependencies = [
