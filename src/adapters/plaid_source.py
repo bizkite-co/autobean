@@ -68,6 +68,7 @@ def _map_plaid_transaction(
             ),
         ],
         metadata={
+            "source": "plaid",
             "plaid_id": plaid_txn.transaction_id,
             "plaid_account_id": plaid_txn.account_id,
             "plaid_pending": str(plaid_txn.pending),

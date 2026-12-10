@@ -8,9 +8,39 @@ from pathlib import Path
 PRODUCTION_HOME = Path.home() / ".local" / "share" / "abean"
 UAT_HOME = Path.home() / ".local" / "share" / "abean-uat"
 
+_PRODUCTION = {"production", "prod"}
+_SANDBOX = {"sandbox", "uat"}
+
+
+def autobean_context() -> str:
+    """``production`` or ``sandbox`` when ``AUTOBEAN_CONTEXT`` is set.
+
+    An empty result means the home and the Plaid host are chosen separately.
+    ``prod`` and ``uat`` are accepted spellings.
+    """
+    raw = os.environ.get("AUTOBEAN_CONTEXT", "").strip().lower()
+    if not raw:
+        return ""
+    if raw in _PRODUCTION:
+        return "production"
+    if raw in _SANDBOX:
+        return "sandbox"
+    raise RuntimeError(f"AUTOBEAN_CONTEXT must be production or sandbox, not {raw!r}.")
+
 
 def autobean_home() -> Path:
-    """Production book unless ``AUTOBEAN_HOME`` names another directory."""
+    """The book for this process.
+
+    ``AUTOBEAN_CONTEXT`` wins, so a sandbox shell cannot point this process at
+    the production directory by setting ``AUTOBEAN_HOME`` alone. With no
+    context, ``AUTOBEAN_HOME`` selects the directory and an unset home is
+    production.
+    """
+    context = autobean_context()
+    if context == "production":
+        return PRODUCTION_HOME
+    if context == "sandbox":
+        return UAT_HOME
     raw = os.environ.get("AUTOBEAN_HOME", "").strip()
     if raw:
         return Path(raw).expanduser()
@@ -30,8 +60,20 @@ def state_dir() -> Path:
 
 
 def book_environment() -> str:
-    """Plaid host this process is using. An unset value is production."""
+    """Plaid host this process is using.
+
+    ``AUTOBEAN_CONTEXT`` wins over ``PLAID_ENVIRONMENT``. An unset context and
+    an unset host are production.
+    """
+    context = autobean_context()
+    if context:
+        return context
     return os.environ.get("PLAID_ENVIRONMENT", "production").strip() or "production"
+
+
+def book_label() -> str:
+    """``PRODUCTION`` or ``SANDBOX``, for the shell and the TUI."""
+    return "PRODUCTION" if book_environment() == "production" else "SANDBOX"
 
 
 def ensure_book_environment() -> Path:

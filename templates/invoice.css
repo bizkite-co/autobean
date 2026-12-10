@@ -62,11 +62,23 @@ p {
 }
 
 .band {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
   background: #e7eef5;
   padding: 9px 12px 10px;
   margin: 10px 0 12px;
   break-inside: avoid;
   page-break-inside: avoid;
+}
+
+.band h2 {
+  margin-top: 0;
+}
+
+.invoice-details {
+  margin-left: auto;
 }
 
 .who {
@@ -151,6 +163,25 @@ tr {
 
 .desc li {
   margin-bottom: 0.05em;
+}
+
+.note {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid #d7dde3;
+  background: #f7f8f9;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.note h2 {
+  margin: 0 0 2px;
+  font-size: 9pt;
+}
+
+.note p {
+  margin: 0;
+  font-size: 9pt;
 }
 
 .bottom-bar {

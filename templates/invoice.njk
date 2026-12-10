@@ -27,24 +27,27 @@
   </header>
 
   <section class="band">
-    <h2>Bill to</h2>
-    {% if invoice.bill_to %}
-    <p class="who">{{ invoice.bill_to.name }}</p>
-    {% for line in invoice.bill_to.address_lines %}
-    <p>{{ line }}</p>
-    {% endfor %}
-    {% if invoice.bill_to.email %}<p>{{ invoice.bill_to.email }}</p>{% endif %}
-    {% else %}
-    <p class="who">{{ invoice.client_name }}</p>
-    {% if invoice.client_email %}<p>{{ invoice.client_email }}</p>{% endif %}
-    {% endif %}
-
-    <h2>Invoice details</h2>
-    <p>Invoice no.: {{ invoice.invoice_id }}</p>
-    <p>Invoice date: {{ invoice.issue_date | usdate }}</p>
-    {% if invoice.service_period %}<p>Service period: {{ invoice.service_period }}</p>{% endif %}
-    {% if invoice.payment_terms %}<p>Payment terms: {{ invoice.payment_terms }}</p>{% endif %}
-    <p>Due date: {{ invoice.due_date | usdate }}</p>
+    <div class="bill-to">
+      <h2>Bill to</h2>
+      {% if invoice.bill_to %}
+      <p class="who">{{ invoice.bill_to.name }}</p>
+      {% for line in invoice.bill_to.address_lines %}
+      <p>{{ line }}</p>
+      {% endfor %}
+      {% if invoice.bill_to.email %}<p>{{ invoice.bill_to.email }}</p>{% endif %}
+      {% else %}
+      <p class="who">{{ invoice.client_name }}</p>
+      {% if invoice.client_email %}<p>{{ invoice.client_email }}</p>{% endif %}
+      {% endif %}
+    </div>
+    <div class="invoice-details">
+      <h2>Invoice details</h2>
+      <p>Invoice no.: {{ invoice.invoice_id }}</p>
+      <p>Invoice date: {{ invoice.issue_date | usdate }}</p>
+      {% if invoice.service_period %}<p>Service period: {{ invoice.service_period }}</p>{% endif %}
+      {% if invoice.payment_terms %}<p>Payment terms: {{ invoice.payment_terms }}</p>{% endif %}
+      <p>Due date: {{ invoice.due_date | usdate }}</p>
+    </div>
   </section>
 
   <table>
@@ -80,6 +83,13 @@
     </tbody>
   </table>
 
+  {% if invoice.notes %}
+  <div class="note">
+    <h2>Note</h2>
+    <p>{{ invoice.notes }}</p>
+  </div>
+  {% endif %}
+
   <div class="bottom-bar">
     <div class="pay-section">
       {% if (invoice.payment_methods and invoice.payment_methods.length > 0) or invoice.pay_url %}
@@ -94,11 +104,6 @@
       {% if invoice.pay_url %}
       <p class="pay-wrap"><a class="pay" href="{{ invoice.pay_url }}">View and pay</a></p>
       {% endif %}
-      {% endif %}
-
-      {% if invoice.notes %}
-      <h2>Note to customer</h2>
-      <p>{{ invoice.notes }}</p>
       {% endif %}
     </div>
     <div class="totals-section">

@@ -29,7 +29,7 @@ The development repo runs the checkout's code. Every other directory runs the in
 
 Production data lives in one directory, `~/.local/share/abean`. The installed command uses that directory from any working directory. `PLAID_ENVIRONMENT` defaults to `production`, and an unset secret uses `op://Private/Plaid/PROD/password`.
 
-Inside this repo, `.envrc` selects the book from the branch. `main` sets `AUTOBEAN_HOME` to `~/.local/share/abean` and uses `prod.env`. Any other branch, including `uat`, sets `AUTOBEAN_HOME` to `~/.local/share/abean-uat` and uses `uat.env`. The installed command has no branch, so an unset `AUTOBEAN_HOME` is the production book.
+Inside this repo, `.envrc` selects the book from the branch. `main` sets `AUTOBEAN_HOME` to `~/.local/share/abean` and uses `prod.env`. Any other branch, including `uat`, sets `AUTOBEAN_HOME` to `~/.local/share/abean-uat` and uses `uat.env`. `AUTOBEAN_CONTEXT=production` overrides the branch. It selects the production book, the production Plaid host, and the production secret together, and it drops `PLAID_SECRET` from the shell. A gitignored `.envrc.local` can export that variable for this checkout. The installed command has no branch, so an unset `AUTOBEAN_HOME` and an unset `AUTOBEAN_CONTEXT` are the production book.
 
 `ab` reads and writes the ledger, `config/accounts.json`, and Plaid cursors under `AUTOBEAN_HOME`. Client invoice files stay in the git checkout. `ledger/intuit/` stayed in the checkout.
 

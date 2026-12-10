@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from src.invoice.secrets import resolve_secret
 from src.invoice.settings import (
+    INVOICE_DELIVERY_RECEIPT,
     INVOICE_GRAPH_CLIENT_ID,
     INVOICE_GRAPH_CLIENT_SECRET,
     INVOICE_GRAPH_TENANT_ID,
@@ -74,6 +75,14 @@ def _client_secret() -> str:
     return resolve_secret(raw)
 
 
+def _delivery_receipt() -> bool:
+    """Use the process environment when it is set, otherwise the settings default."""
+    raw = os.environ.get("INVOICE_DELIVERY_RECEIPT")
+    if raw is None:
+        return INVOICE_DELIVERY_RECEIPT
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _payload(raw_message: str, to_email: str) -> dict[str, object]:
     message = message_from_string(raw_message)
     body_content, content_type, attachments = _parts(message)
@@ -89,6 +98,7 @@ def _payload(raw_message: str, to_email: str) -> dict[str, object]:
         "subject": str(message["Subject"] or "Invoice"),
         "body": {"contentType": content_type, "content": body_content},
         "toRecipients": [{"emailAddress": {"address": a}} for a in to_addrs],
+        "isDeliveryReceiptRequested": _delivery_receipt(),
     }
     if cc_addrs:
         graph_message["ccRecipients"] = [{"emailAddress": {"address": a}} for a in cc_addrs]

@@ -50,6 +50,7 @@ class TestMapPlaidTransaction:
         assert posting.units.currency == "USD"
         assert posting.account.to_string() == "Assets:Bank:Checking"
         assert result.metadata["plaid_id"] == "txn_001"
+        assert result.metadata["source"] == "plaid"
 
     def test_income_transaction(self) -> None:
         plaid_txn = _make_plaid_txn(amount=-1500.00, name="DIRECT DEPOSIT")

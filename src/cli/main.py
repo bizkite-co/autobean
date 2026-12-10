@@ -11,6 +11,7 @@ from rich.box import Box
 
 from src.adapters.plaid_source import PlaidClientFactory
 from src.books import ledger_dir
+from src.cli.archive import sync_cmd
 from src.cli.clients import register as register_clients
 from src.cli.console import console
 from src.cli.plaid import plaid_group, run_plaid_sync
@@ -104,10 +105,21 @@ def cli(ctx: click.Context) -> None:
 
 
 @cli.command(name="import")
-@click.argument("source", type=click.Choice(["chase", "amex"]))
+@click.argument("source", type=click.Choice(["chase", "amex", "intuit"]))
 @click.argument("file", type=click.Path(exists=True))
 def import_cmd(source: str, file: str) -> None:
-    """Import a bank CSV file into the ledger."""
+    """Import a bank CSV or an Intuit QuickBooks download into the ledger."""
+    if source == "intuit":
+        from src.importers.intuit import import_intuit
+
+        result = import_intuit(Path(file), ledger_dir())
+        console.print(
+            f"  [success]{result.written} written[/], "
+            f"{result.already_imported} already imported, "
+            f"{result.duplicates_in_source} duplicates in the download, "
+            f"{result.undated} undated → [dim]{result.path}[/]"
+        )
+        return
     console.print(f"Importing [info]{source}[/] CSV: [dim]{file}[/]")
     transactions = _parse_csv(source, file)
     path = _write_csv_journal(source, transactions)
@@ -241,6 +253,7 @@ from src.cli.ledger import ledger
 cli.add_command(ledger)
 from src.cli.reconcile import reconcile_group
 cli.add_command(reconcile_group)
+cli.add_command(sync_cmd)
 
 
 

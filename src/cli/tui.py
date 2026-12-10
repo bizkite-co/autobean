@@ -8,30 +8,101 @@ Modularized on top of the LedgerService and InvoiceManager Protocols, following 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Callable
 
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.command import CommandPalette, Hit, Hits, Provider
-from textual.containers import Container, Vertical
-from textual.coordinate import Coordinate
+from textual.command import Hit, Hits, Provider
+from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.events import Key
-from textual.widgets import DataTable, Footer, Header, Input, Label, Static, TabPane, TabbedContent
+from textual.widgets import DataTable, Footer, Header, Input, Label, Static
 from verkit.keys import VIM_BINDINGS
 from verkit.theme import DEFAULT as theme
 
 from src.bank.service import BankConnectionManager, DefaultBankConnectionService
+from src.books import autobean_home, book_environment, book_label
+from src.browse.highlight import highlight_preview
+from src.browse.station import (
+    BrowseEntry,
+    company_id_for,
+    company_invoices_dir,
+    ledger_root_for,
+    list_entries,
+    load_current,
+    parent_dir,
+    read_preview_text,
+    repo_root_for,
+    save_current,
+)
 from src.cli.ledger import _format_transaction_accounts, _format_transaction_amount
-from src.cli.plaid import run_plaid_sync
+from src.cli.plaid import connect_plaid_account, reconnect_plaid_account, run_plaid_sync
+from src.cli.tui_log import log_tui_error
 from src.invoice.client_store import TomlClientDirectory
 from src.invoice.reports import generate_invoice_summary
 from src.invoice.service import DefaultInvoiceManager, InvoiceManager
 from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_MAIL_TRANSPORT, INVOICE_TEST_TO_EMAIL
 from src.ledger.service import DefaultLedgerService, LedgerFilter, LedgerService
 from src.models.transaction import Transaction
+
+
+def _with_source(summary: str, path: Path, *, source_first: bool) -> str | Content:
+    """The file with syntax highlighting, plus the plain-text invoice summary."""
+    source = highlight_preview(path)
+    if isinstance(source, str):
+        return f"{summary}\n\n{source}" if source else summary
+    if source_first:
+        return source.append(f"\n\n{summary}")
+    return Content(summary).append("\n\n").append(source)
+
+
+def sandbox_plaid_account_ids() -> set[str]:
+    """Plaid account ids that belong to a sandbox item, not a production bank."""
+    try:
+        from src.bank.store import AccountsStore
+
+        items = AccountsStore().load_accounts()
+    except Exception:
+        return set()
+    ids: set[str] = set()
+    for item in items:
+        institution = str(item.get("institution_name") or "")
+        details = item.get("account_details") or []
+        sandbox = "sandbox" in institution.lower() or any(
+            str(detail.get("mask") or "") == "0000" and str(detail.get("name") or "").startswith("Plaid ")
+            for detail in details
+        )
+        if not sandbox:
+            continue
+        ids.update(str(account_id) for account_id in (item.get("account_ids") or {}))
+        for detail in details:
+            account_id = detail.get("account_id")
+            if account_id:
+                ids.add(str(account_id))
+    return ids
+
+
+# Yazi's preview seek is five lines. j/k still move the file cursor.
+PREVIEW_SEEK_LINES = 5
+
+
+def nvim_argv(path: Path) -> list[str]:
+    """Open ``path`` in Neovim, or in ``$EDITOR`` when nvim is not installed."""
+    nvim = shutil.which("nvim")
+    if nvim:
+        return [nvim, str(path)]
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if editor:
+        return editor.split() + [str(path)]
+    raise FileNotFoundError("nvim")
+
 
 COMMANDS = (
     ("ledger", "View transactions and query history"),
@@ -69,18 +140,56 @@ def command_table() -> Table:
 
 
 class VimDataTable(DataTable[Any]):
-    """DataTable with canonical vim key bindings and scrolling behavior."""
+    """DataTable with canonical vim key bindings and scrolling behavior.
+
+    ``h`` and ``l`` move along the station path. They are declared here so the
+    focused table handles them before the app's cursor bindings.
+    """
 
     BINDINGS = [
         *DataTable.BINDINGS,
-        *[(k, a, d) for k, a, d in VIM_BINDINGS if a != "quit"],
+        *[
+            (key, action, description)
+            for key, action, description in VIM_BINDINGS
+            if action not in {"quit", "cursor_left", "cursor_right"}
+        ],
+        Binding("h", "miller_left", "Up", show=False),
+        Binding("l", "miller_right", "In", show=False),
+        Binding("J", "preview_down", "Scroll preview", show=False),
+        Binding("K", "preview_up", "Scroll preview", show=False),
+        Binding("e", "edit_file", "Edit", show=False),
     ]
+
+    def action_miller_left(self) -> None:
+        app = self.app
+        if isinstance(app, AutobeanApp):
+            app.action_ascend()
+
+    def action_miller_right(self) -> None:
+        app = self.app
+        if isinstance(app, AutobeanApp):
+            app.action_descend()
 
     def action_scroll_end(self) -> None:
         self.action_scroll_bottom()
 
     def action_scroll_home(self) -> None:
         self.action_scroll_top()
+
+    def action_preview_down(self) -> None:
+        app = self.app
+        if isinstance(app, AutobeanApp):
+            app.action_preview_down()
+
+    def action_preview_up(self) -> None:
+        app = self.app
+        if isinstance(app, AutobeanApp):
+            app.action_preview_up()
+
+    def action_edit_file(self) -> None:
+        app = self.app
+        if isinstance(app, AutobeanApp):
+            app.action_edit_file()
 
 
 class AutobeanCommandProvider(Provider):
@@ -93,21 +202,21 @@ class AutobeanCommandProvider(Provider):
         matcher = self.matcher(query)
 
         commands: list[tuple[str, Callable[[], Any], str]] = [
-            ("Switch to Ledger Tab", lambda: app.action_switch_tab("tab-ledger"), "Switch view to General Ledger transactions"),
-            ("Filter Ledger Transactions", app.action_focus_filter, "Focus the filter input in the Ledger tab"),
-            ("Toggle Transaction Postings", app.action_inspect_transaction, "Show multi-leg double entry postings"),
+            ("Open Clients", app.action_jump_clients, "Open the clients directory"),
+            ("Open Ledger", app.action_jump_ledger, "Open the transaction table"),
+            ("Open Invoices", app.action_jump_invoices, "Open the current client's invoices"),
+            ("Show Help", app.action_help, "Show the command list and invoice config"),
+            ("Filter Ledger Transactions", app.action_focus_filter, "Focus the filter input in the ledger"),
             ("Sync Plaid Bank Transactions", app.action_sync_plaid, "Fetch latest transactions from connected bank feeds"),
             ("Connect Bank Account (Plaid Link)", app.action_connect_bank, "Open browser to connect a bank account via Plaid Link"),
             ("Connect Sandbox Bank (Instant)", app.action_connect_sandbox, "Instantly generate and connect a test sandbox bank"),
             ("Reconnect Bank Account", app.action_reconnect_bank, "Re-authenticate an expired bank account in update mode"),
-            ("Refresh All Data", app.action_refresh_all, "Reload ledger transactions, invoices, and clients"),
+            ("Refresh All Data", app.action_refresh_all, "Reload ledger transactions and the current directory"),
             ("Mark Selected Invoice as Paid", app.action_mark_paid, "Transition selected invoice to paid/ and record payment"),
             ("Mark Selected Invoice as Sent", app.action_mark_sent, "Transition selected invoice to sent/ and archive PDF"),
             ("Process Due Invoices", app.action_process_due, "Send all pending invoices whose issue date is due"),
             ("Send Test Invoice", app.action_send_test, "Dispatch test email for selected invoice to test recipient"),
-            ("Switch to Invoices Tab", lambda: app.action_switch_tab("tab-invoices"), "Switch view to Invoices table"),
-            ("Switch to Clients Tab", lambda: app.action_switch_tab("tab-clients"), "Switch view to Clients table"),
-            ("Switch to Overview & Config Tab", lambda: app.action_switch_tab("tab-overview"), "Switch view to Overview and CLI reference"),
+            ("Edit in Neovim", app.action_edit_file, "Open the selected file in Neovim"),
             ("Quit Autobean", app.action_quit, "Exit the terminal UI"),
         ]
 
@@ -127,61 +236,101 @@ class AutobeanApp(App[None]):
     COMMANDS = App.COMMANDS | {AutobeanCommandProvider}
     BINDINGS = [
         *VIM_BINDINGS,
-        Binding("1", "tab_ledger", "Ledger", show=True),
-        Binding("2", "tab_invoices", "Invoices", show=True),
-        Binding("3", "tab_clients", "Clients", show=True),
-        Binding("4", "tab_overview", "Overview", show=True),
+        Binding("space", "leader", "Jump", show=True),
+        Binding("question_mark", "help", "Help", show=True),
         Binding("/", "focus_filter", "Filter", show=True),
-        Binding("enter", "inspect_transaction", "Inspect", show=True),
         Binding("p", "mark_paid", "Mark Paid", show=True),
         Binding("s", "mark_sent", "Mark Sent", show=True),
         Binding("d", "process_due", "Process Due", show=True),
         Binding("t", "send_test", "Send Test", show=True),
         Binding("r", "refresh_all", "Refresh", show=True),
+        Binding("b", "toggle_sandbox", "Sandbox", show=True),
+        Binding("J", "preview_down", "Preview down", show=True),
+        Binding("K", "preview_up", "Preview up", show=True),
+        Binding("e", "edit_file", "Edit", show=True),
         Binding("ctrl+p", "command_palette", "Commands", show=True),
+        Binding("ctrl+shift+p", "command_palette", "Commands", show=False),
     ]
 
     CSS = """
     Screen {
         background: $surface;
     }
-    #ledger-table, #invoices-table, #clients-table {
+    #path-label {
+        padding: 0 1;
+        height: 1;
+        text-style: bold;
+    }
+    #miller {
         height: 1fr;
-        margin: 0 0 1 0;
+    }
+    #parent-table {
+        width: 28;
+        height: 1fr;
+    }
+    #focus-column {
+        width: 1fr;
+        height: 1fr;
+    }
+    #focus-table {
+        height: 1fr;
+    }
+    #preview-pane {
+        width: 2fr;
+        height: 1fr;
+        padding: 0 1;
+        background: $surface-darken-1;
+    }
+    #ledger-table {
+        height: 1fr;
+        display: none;
     }
     #ledger-filter {
+        display: none;
         margin: 0 0 1 0;
         border: none;
         background: $surface-lighten-1;
     }
     #ledger-status {
+        display: none;
         color: $accent;
         padding: 0 1;
         height: 1;
     }
-    #ledger-detail-pane {
-        height: auto;
-        max-height: 12;
-        padding: 0 1;
-        margin-bottom: 1;
+    #focus-column.ledger #focus-table {
         display: none;
-        background: $surface-darken-1;
     }
-    #ledger-detail-pane.visible {
+    #focus-column.ledger #ledger-table,
+    #focus-column.ledger #ledger-filter,
+    #focus-column.ledger #ledger-status {
         display: block;
     }
     #summary-banner {
         padding: 0 1;
         margin-bottom: 0;
         text-style: bold;
+        height: 1;
+    }
+    #book-banner {
+        padding: 0 1;
+        text-style: bold;
+        height: 1;
+    }
+    #book-banner.production {
+        background: $error;
+        color: $text;
+    }
+    #book-banner.sandbox {
+        background: $warning;
+        color: $text;
     }
     #status-label {
         color: $accent;
         padding: 0 1;
         height: 1;
     }
-    #overview-pane {
-        padding: 1 2;
+    #help-store {
+        display: none;
     }
     """
 
@@ -195,88 +344,105 @@ class AutobeanApp(App[None]):
         self.invoice_manager: InvoiceManager = invoice_manager or DefaultInvoiceManager()
         self.ledger_service: LedgerService = ledger_service or DefaultLedgerService()
         self.bank_service: BankConnectionManager | None = bank_service
-        self.client_store = TomlClientDirectory()
+        self.client_store = getattr(self.invoice_manager, "client_dir", None) or TomlClientDirectory()
+        self.clients_root = self.client_store.root
+        self.repo = repo_root_for(self.clients_root)
+        self.ledger_root = ledger_root_for(self.repo)
+        self._path = self.repo
+        self._leader = False
+        self._rendering = False
         self._ledger_transactions: list[Transaction] = []
+        self._show_sandbox = False
+        self._sandbox_account_ids = sandbox_plaid_account_ids()
 
     def compose(self) -> ComposeResult:
         yield Header()
-        with TabbedContent(id="tabs"):
-            with TabPane("Ledger [1]", id="tab-ledger"):
-                with Vertical():
-                    yield Input(placeholder="Type to filter transactions... (/ to focus, Esc or Enter to return)", id="ledger-filter")
-                    yield Label("", id="ledger-status")
-                    yield VimDataTable(id="ledger-table")
-                    yield Static("", id="ledger-detail-pane")
-            with TabPane("Invoices [2]", id="tab-invoices"):
-                with Vertical():
-                    yield Static("", id="summary-banner")
-                    yield Label("", id="status-label")
-                    yield VimDataTable(id="invoices-table")
-            with TabPane("Clients [3]", id="tab-clients"):
-                yield VimDataTable(id="clients-table")
-            with TabPane("Overview & Config [4]", id="tab-overview"):
-                with Container(id="overview-pane"):
-                    yield Static(
-                        Panel(
-                            Text.assemble(
-                                ("Invoices are sent from ", ""),
-                                (INVOICE_FROM_EMAIL, "bold"),
-                                ("\nTest recipient: ", ""),
-                                (INVOICE_TEST_TO_EMAIL, "bold"),
-                                ("\nMail transport: ", ""),
-                                (INVOICE_MAIL_TRANSPORT, "bold"),
-                            ),
-                            title="Invoice Config",
-                            box=theme.panel_box,
-                            border_style="cyan",
-                        ),
-                        id="invoice",
-                    )
-                    yield Static("", id="bank-connections")
-                    yield Static(command_table(), id="commands")
+        yield Static("", id="book-banner")
+        yield Static("", id="path-label")
+        yield Static("", id="summary-banner")
+        yield Label("", id="status-label")
+        with Horizontal(id="miller"):
+            yield VimDataTable(id="parent-table")
+            with Vertical(id="focus-column"):
+                yield Input(
+                    placeholder="Type to filter transactions... (/ to focus, Esc or Enter to return)",
+                    id="ledger-filter",
+                )
+                yield Label("", id="ledger-status")
+                yield VimDataTable(id="focus-table")
+                yield VimDataTable(id="ledger-table")
+            with VerticalScroll(id="preview-pane"):
+                yield Static("", id="preview-text")
+        with Container(id="help-store"):
+            yield Static(
+                Panel(
+                    Text.assemble(
+                        ("Invoices are sent from ", ""),
+                        (INVOICE_FROM_EMAIL, "bold"),
+                        ("\nTest recipient: ", ""),
+                        (INVOICE_TEST_TO_EMAIL, "bold"),
+                        ("\nMail transport: ", ""),
+                        (INVOICE_MAIL_TRANSPORT, "bold"),
+                    ),
+                    title="Invoice Config",
+                    box=theme.panel_box,
+                    border_style="cyan",
+                ),
+                id="invoice",
+            )
+            yield Static("", id="bank-connections")
+            yield Static(command_table(), id="commands")
         yield Footer()
 
     def on_mount(self) -> None:
+        parent = self.query_one("#parent-table", VimDataTable)
+        parent.can_focus = False
+        parent.cursor_type = "row"
+        parent.add_column("Name")
+
+        focus = self.query_one("#focus-table", VimDataTable)
+        focus.cursor_type = "row"
+        focus.add_column("Name")
+
         leg_table = self.query_one("#ledger-table", VimDataTable)
         leg_table.cursor_type = "row"
-        leg_table.add_columns(
-            "Date",
-            "Payee",
-            "Narration",
-            "Accounts",
-            "Amount",
-        )
+        leg_table.add_column("Date", width=10)
+        leg_table.add_column("Amount", width=16)
+        leg_table.add_column("Payee", width=24)
+        leg_table.add_column("Narration", width=32)
+        leg_table.add_column("Accounts", width=36)
 
-        inv_table = self.query_one("#invoices-table", VimDataTable)
-        inv_table.cursor_type = "row"
-        inv_table.add_columns(
-            "Invoice #",
-            "Period",
-            "Issue Date",
-            "Due Date",
-            "Amount",
-            "Status",
-            "Path",
-        )
+        self._show_book()
+        self.refresh_ledger()
+        self.refresh_summary()
+        self.refresh_bank_overview()
+        self._go(load_current(self.repo), save=False)
 
-        cli_table = self.query_one("#clients-table", VimDataTable)
-        cli_table.cursor_type = "row"
-        cli_table.add_columns(
-            "Company ID",
-            "Name",
-            "Cadence",
-            "Fee",
-            "Billing Email",
-        )
+    def _show_book(self) -> None:
+        banner = self.query_one("#book-banner", Static)
+        banner.update(f"{book_label()}   {autobean_home()}")
+        banner.set_class(book_environment() == "production", "production")
+        banner.set_class(book_environment() != "production", "sandbox")
 
-        self.refresh_all()
-        leg_table.focus()
+    async def on_event(self, event: object) -> None:
+        if isinstance(event, Key) and self._leader and not isinstance(self.focused, Input) and event.key != "space":
+            self._leader = False
+            if event.key == "c":
+                self.action_jump_clients()
+                return
+            if event.key == "l":
+                self.action_jump_ledger()
+                return
+            if event.key == "i":
+                self.action_jump_invoices()
+                return
+        await super().on_event(event)
 
     def refresh_all(self) -> None:
         self.refresh_ledger()
-        self.refresh_invoices()
-        self.refresh_clients()
+        self.refresh_summary()
         self.refresh_bank_overview()
+        self._show_path()
 
     def refresh_bank_overview(self) -> None:
         try:
@@ -305,21 +471,43 @@ class AutobeanApp(App[None]):
         leg_table = self.query_one("#ledger-table", VimDataTable)
         leg_table.clear()
         filter_spec = LedgerFilter(query=query) if query else None
-        self._ledger_transactions = self.ledger_service.get_transactions(filter_spec)
+        loaded = self.ledger_service.get_transactions(filter_spec)
+        if self._show_sandbox:
+            self._ledger_transactions = loaded
+        else:
+            self._ledger_transactions = [txn for txn in loaded if not self._is_sandbox(txn)]
 
         for idx, txn in enumerate(self._ledger_transactions):
             leg_table.add_row(
                 txn.date.isoformat(),
+                _format_transaction_amount(txn),
                 txn.payee or "—",
                 txn.narration or "—",
                 Text(_format_transaction_accounts(txn), style="dim"),
-                _format_transaction_amount(txn),
                 key=str(idx),
             )
 
         status = self.query_one("#ledger-status", Label)
         filter_msg = f" matching '{query}'" if query else ""
-        status.update(f"{len(self._ledger_transactions)} transaction(s){filter_msg}")
+        if book_environment() == "sandbox":
+            row_msg = ""
+        elif self._show_sandbox:
+            row_msg = " Sandbox rows shown."
+        else:
+            row_msg = " Sandbox rows hidden."
+        status.update(
+            f"{book_label()}  {len(self._ledger_transactions)} transaction(s){filter_msg}.{row_msg}"
+        )
+
+    def _is_sandbox(self, txn: Transaction) -> bool:
+        account_id = txn.metadata.get("plaid_account_id", "")
+        return bool(account_id and account_id in self._sandbox_account_ids)
+
+    def action_toggle_sandbox(self) -> None:
+        """Show or hide the Plaid sandbox feed. Production and QuickBooks rows stay."""
+        self._show_sandbox = not self._show_sandbox
+        query = self.query_one("#ledger-filter", Input).value.strip()
+        self.refresh_ledger(query or None)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "ledger-filter":
@@ -330,8 +518,16 @@ class AutobeanApp(App[None]):
             self.query_one("#ledger-table", VimDataTable).focus()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        if event.data_table.id == "ledger-table":
-            self.action_inspect_transaction()
+        if event.data_table.id == "focus-table":
+            self.action_descend()
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        if self._rendering:
+            return
+        if event.data_table.id == "focus-table":
+            self._preview_focus()
+        elif event.data_table.id == "ledger-table":
+            self._preview_postings()
 
     def on_key(self, event: Key) -> None:
         if event.key == "escape":
@@ -341,24 +537,8 @@ class AutobeanApp(App[None]):
                 event.prevent_default()
                 event.stop()
 
-    def refresh_invoices(self) -> None:
-        inv_table = self.query_one("#invoices-table", VimDataTable)
-        inv_table.clear()
-        entries = self.invoice_manager.list_invoices()
-        for e in entries:
-            style = "bold green" if e.status == "paid" else ("bold cyan" if e.status == "sent" else "bold yellow")
-            inv_table.add_row(
-                Text(e.invoice_id, style="bold"),
-                e.period,
-                str(e.issue_date),
-                str(e.due_date),
-                f"${e.amount:,.2f}",
-                Text(e.status, style=style),
-                Text(e.file_path, style="dim"),
-                key=e.invoice_id,
-            )
-
-        summary = generate_invoice_summary()
+    def refresh_summary(self) -> None:
+        summary = generate_invoice_summary(clients_root=self.clients_root)
         banner_text = Text.assemble(
             ("Pending: ", "dim"),
             (f"${summary.total_pending:,.2f}", "bold yellow"),
@@ -388,97 +568,209 @@ class AutobeanApp(App[None]):
         )
         self.query_one("#summary-banner", Static).update(banner_text)
 
-    def refresh_clients(self) -> None:
-        cli_table = self.query_one("#clients-table", VimDataTable)
-        cli_table.clear()
-        for cid in self.client_store.list_ids():
-            try:
-                rec = self.client_store.load(cid)
-                billing_email = rec.company.contacts[0].email if rec.company.contacts else ""
-                cli_table.add_row(
-                    rec.company.id,
-                    rec.company.name,
-                    rec.agreement.cadence.value,
-                    f"${rec.agreement.fee:,.2f}",
-                    billing_email,
-                )
-            except Exception:
-                continue
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
+        if isinstance(self.focused, Input) and action in {
+            "leader",
+            "preview_down",
+            "preview_up",
+            "edit_file",
+        }:
+            return False
+        return super().check_action(action, parameters)
 
-    def _get_selected_invoice_id(self) -> str | None:
-        inv_table = self.query_one("#invoices-table", VimDataTable)
-        if inv_table.row_count == 0 or inv_table.cursor_row is None:
-            return None
-        row_key = inv_table.coordinate_to_cell_key(Coordinate(inv_table.cursor_row, 0)).row_key
-        return str(row_key.value) if row_key else None
+    def action_leader(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        self._leader = True
+        self._status("Jump: c clients, l ledger, i invoices")
 
-    def action_switch_tab(self, tab_id: str) -> None:
-        tabs = self.query_one(TabbedContent)
-        tabs.active = tab_id
-        if tab_id == "tab-ledger":
-            self.query_one("#ledger-table", VimDataTable).focus()
-        elif tab_id == "tab-invoices":
-            self.query_one("#invoices-table", VimDataTable).focus()
-        elif tab_id == "tab-clients":
-            self.query_one("#clients-table", VimDataTable).focus()
+    def action_jump_clients(self) -> None:
+        self._leader = False
+        self._go(self.clients_root)
 
-    def action_tab_ledger(self) -> None:
-        self.action_switch_tab("tab-ledger")
+    def action_jump_ledger(self) -> None:
+        self._leader = False
+        self._go(self.ledger_root)
 
-    def action_tab_invoices(self) -> None:
-        self.action_switch_tab("tab-invoices")
+    def action_jump_invoices(self) -> None:
+        self._leader = False
+        invoices = company_invoices_dir(self._path, self.clients_root)
+        if invoices is None:
+            self._status("Open a company first.")
+            return
+        self._go(invoices)
 
-    def action_tab_clients(self) -> None:
-        self.action_switch_tab("tab-clients")
-
-    def action_tab_overview(self) -> None:
-        self.action_switch_tab("tab-overview")
+    def action_help(self) -> None:
+        self.query_one("#preview-text", Static).update(command_table())
 
     def action_focus_filter(self) -> None:
-        self.action_switch_tab("tab-ledger")
+        self._go(self.ledger_root)
         self.query_one("#ledger-filter", Input).focus()
 
-    def action_inspect_transaction(self) -> None:
-        detail_pane = self.query_one("#ledger-detail-pane", Static)
+    def action_ascend(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        parent = parent_dir(self._path, self.repo)
+        if parent != self._path:
+            self._go(parent)
+
+    def action_descend(self) -> None:
+        if self._path.resolve() == self.ledger_root.resolve():
+            return
+        entry = self._focused_entry()
+        if entry is not None and entry.kind in {"dir", "ledger"}:
+            self._go(entry.path)
+
+    def _go(self, path: Path, *, save: bool = True) -> None:
+        self._path = path
+        if save:
+            save_current(self.repo, path)
+        self._show_path()
+
+    def _show_path(self) -> None:
+        try:
+            self.sub_title = str(self._path)
+            self.query_one("#path-label", Static).update(str(self._path))
+            column = self.query_one("#focus-column", Vertical)
+            ledger = self._path.resolve() == self.ledger_root.resolve()
+            column.set_class(ledger, "ledger")
+            self._fill_parent()
+            if ledger:
+                self.query_one("#ledger-table", VimDataTable).focus()
+                self._preview_postings()
+                return
+            self._fill_focus()
+            self.query_one("#focus-table", VimDataTable).focus()
+            self._preview_focus()
+        except Exception as exc:
+            log_tui_error(self.repo, f"show path {self._path}", exc)
+            self._status(f"Error: {exc}. See .logs/tui.log")
+
+    def _fill_parent(self) -> None:
+        table = self.query_one("#parent-table", VimDataTable)
+        if self._path.resolve() == self.repo.resolve():
+            self._fill_rows(table, [BrowseEntry(self.repo.name or "autobean", self.repo, "dir")])
+            return
+        parent = parent_dir(self._path, self.repo)
+        entries = list_entries(parent, repo=self.repo, clients_root=self.clients_root)
+        selected = next((i for i, entry in enumerate(entries) if entry.path.resolve() == self._path.resolve()), 0)
+        self._fill_rows(table, entries, selected=selected)
+
+    def _fill_focus(self) -> None:
+        entries = list_entries(self._path, repo=self.repo, clients_root=self.clients_root)
+        self._fill_rows(self.query_one("#focus-table", VimDataTable), entries)
+
+    def _fill_rows(self, table: VimDataTable, entries: list[BrowseEntry], *, selected: int = 0) -> None:
+        self._rendering = True
+        table.clear()
+        for entry in entries:
+            table.add_row(entry.name, key=str(entry.path))
+        self._rendering = False
+        if entries:
+            table.move_cursor(row=min(selected, len(entries) - 1))
+
+    def _focused_entry(self) -> BrowseEntry | None:
+        table = self.query_one("#focus-table", VimDataTable)
+        if table.row_count == 0 or table.cursor_row is None:
+            return None
+        entries = list_entries(self._path, repo=self.repo, clients_root=self.clients_root)
+        row = table.cursor_row
+        if 0 <= row < len(entries):
+            return entries[row]
+        return None
+
+    def _preview_focus(self) -> None:
+        body = self.query_one("#preview-text", Static)
+        try:
+            entry = self._focused_entry()
+            if entry is None:
+                body.update("")
+                return
+            body.update(self._preview_entry(entry))
+            self.query_one("#preview-pane", VerticalScroll).scroll_home(animate=False)
+        except Exception as exc:
+            log_tui_error(self.repo, f"preview {self._path}", exc)
+            body.update(f"Preview failed: {exc}\nSee .logs/tui.log")
+
+    def _preview_entry(self, entry: BrowseEntry) -> str:
+        if entry.kind == "ledger":
+            return "Transactions, newest first."
+        if entry.kind == "dir":
+            names = [child.name for child in list_entries(entry.path, repo=self.repo, clients_root=self.clients_root)]
+            return "\n".join(names) if names else "(empty)"
+        if entry.path.suffix.lower() == ".pdf":
+            note = read_preview_text(entry.path)
+            sibling = entry.path.with_suffix(".toml")
+            if sibling.is_file():
+                return _with_source(f"{note}\n\n{self._invoice_text(sibling)}", sibling, source_first=False)
+            return note
+        if entry.kind == "invoice":
+            return _with_source(self._invoice_text(entry.path), entry.path, source_first=True)
+        return highlight_preview(entry.path)
+
+    def _invoice_text(self, path: Path) -> str:
+        company = company_id_for(path, self.clients_root)
+        if company is None:
+            return read_preview_text(path)
+        for entry in self.invoice_manager.list_invoices(company):
+            candidate = (self.clients_root / company / "invoices" / entry.file_path).resolve()
+            if candidate == path.resolve():
+                try:
+                    return self.invoice_manager.preview_invoice(company, entry.invoice_id)
+                except Exception as exc:
+                    log_tui_error(self.repo, f"invoice preview {path}", exc)
+                    return str(exc)
+        return read_preview_text(path)
+
+    def _preview_postings(self) -> None:
+        body = self.query_one("#preview-text", Static)
         leg_table = self.query_one("#ledger-table", VimDataTable)
-
-        # Toggle off if currently visible
-        if detail_pane.has_class("visible"):
-            detail_pane.remove_class("visible")
-            return
-
         if not self._ledger_transactions or leg_table.cursor_row is None:
+            body.update("No transactions.")
             return
-
         idx = leg_table.cursor_row
-        if 0 <= idx < len(self._ledger_transactions):
-            txn = self._ledger_transactions[idx]
-
-            table = Table(
-                title=f"Postings: {txn.date} {txn.payee} - {txn.narration}",
-                box=theme.table_box,
-                padding=theme.table_padding,
-                pad_edge=False,
+        if not 0 <= idx < len(self._ledger_transactions):
+            body.update("No transactions.")
+            return
+        txn = self._ledger_transactions[idx]
+        table = Table(
+            title=f"Postings: {txn.date} {txn.payee} - {txn.narration}",
+            box=theme.table_box,
+            padding=theme.table_padding,
+            pad_edge=False,
+        )
+        table.add_column("Account", style="bold cyan")
+        table.add_column("Amount", justify="right")
+        table.add_column("Flag", style="dim")
+        table.add_column("Metadata", style="dim")
+        for posting in txn.postings:
+            number = posting.units.number
+            style = "bold green" if number > 0 else "bold red" if number < 0 else "dim"
+            meta = ", ".join(f"{key}={value}" for key, value in posting.metadata.items())
+            table.add_row(
+                posting.account.to_string(),
+                f"[{style}]{number:,.2f} {posting.units.currency}[/{style}]",
+                posting.flag or "",
+                meta,
             )
-            table.add_column("Account", style="bold cyan")
-            table.add_column("Amount", justify="right")
-            table.add_column("Flag", style="dim")
-            table.add_column("Metadata", style="dim")
+        body.update(table)
+        self.query_one("#preview-pane", VerticalScroll).scroll_home(animate=False)
 
-            for p in txn.postings:
-                num = p.units.number
-                curr = p.units.currency
-                style = "bold green" if num > 0 else "bold red" if num < 0 else "dim"
-                meta_str = ", ".join(f"{k}={v}" for k, v in p.metadata.items())
-                table.add_row(
-                    p.account.to_string(),
-                    f"[{style}]{num:,.2f} {curr}[/{style}]",
-                    p.flag or "",
-                    meta_str,
-                )
+    def _selected_invoice(self) -> tuple[str, Any] | None:
+        entry = self._focused_entry()
+        if entry is None or entry.kind != "invoice":
+            return None
+        company = company_id_for(entry.path, self.clients_root)
+        if company is None:
+            return None
+        for invoice in self.invoice_manager.list_invoices(company):
+            candidate = (self.clients_root / company / "invoices" / invoice.file_path).resolve()
+            if candidate == entry.path.resolve():
+                return company, invoice
+        return None
 
-            detail_pane.update(table)
-            detail_pane.add_class("visible")
+    def _status(self, message: str) -> None:
+        self.query_one("#status-label", Label).update(message)
 
     # Vim navigation action forwarders
     def action_cursor_down(self) -> None:
@@ -513,114 +805,136 @@ class AutobeanApp(App[None]):
         if self.focused and hasattr(self.focused, "action_page_up"):
             self.focused.action_page_up()
 
+    def _preview_pane(self) -> VerticalScroll:
+        return self.query_one("#preview-pane", VerticalScroll)
+
+    def action_preview_down(self) -> None:
+        """Scroll the preview down, the way Yazi's J seeks the preview."""
+        self._preview_pane().scroll_relative(y=PREVIEW_SEEK_LINES, animate=False, immediate=True)
+
+    def action_preview_up(self) -> None:
+        """Scroll the preview up, the way Yazi's K seeks the preview."""
+        self._preview_pane().scroll_relative(y=-PREVIEW_SEEK_LINES, animate=False, immediate=True)
+
+    def _editable_path(self) -> Path | None:
+        """File under the cursor. A PDF opens its invoice TOML when one sits beside it."""
+        entry = self._focused_entry()
+        if entry is None or entry.kind in {"dir", "ledger"}:
+            return None
+        path = entry.path
+        if path.suffix.lower() == ".pdf":
+            sibling = path.with_suffix(".toml")
+            if sibling.is_file():
+                return sibling
+        if path.is_file():
+            return path
+        return None
+
+    def action_edit_file(self) -> None:
+        """Suspend the TUI and open the selected file in Neovim."""
+        path = self._editable_path()
+        if path is None:
+            self._status("Select a file, then press e to edit it in Neovim.")
+            return
+        try:
+            argv = nvim_argv(path)
+        except FileNotFoundError:
+            self._status("nvim is not on PATH.")
+            return
+        self._status(f"Editing {path.name} in Neovim.")
+        try:
+            with self.suspend():
+                subprocess.run(argv, check=False)
+        except Exception as exc:
+            log_tui_error(self.repo, f"edit {path}", exc)
+            self._status(f"Editor failed: {exc}")
+            return
+        self._preview_focus()
+        self._status(f"Closed {path.name}.")
+
     def action_refresh_all(self) -> None:
         self.refresh_all()
         status = self.query_one("#status-label", Label)
         status.update("Refreshed all data.")
 
     def action_mark_paid(self) -> None:
-        inv_id = self._get_selected_invoice_id()
-        status = self.query_one("#status-label", Label)
-        if not inv_id:
-            status.update("No invoice selected.")
+        selected = self._selected_invoice()
+        if selected is None:
+            self._status("No invoice selected.")
             return
-
-        entries = self.invoice_manager.list_invoices()
-        matching = [e for e in entries if e.invoice_id == inv_id]
-        if not matching:
-            status.update(f"Invoice {inv_id} not found.")
-            return
-
-        company_id = "acme"
-        for cid in self.client_store.list_ids():
-            client_entries = self.invoice_manager.list_invoices(cid)
-            if any(e.invoice_id == inv_id for e in client_entries):
-                company_id = cid
-                break
-
+        company_id, entry = selected
         try:
-            self.invoice_manager.mark_paid(company_id, inv_id)
-            self.refresh_invoices()
+            self.invoice_manager.mark_paid(company_id, entry.invoice_id)
             self.refresh_ledger()
-            status.update(f"Invoice #{inv_id} marked as paid.")
+            self.refresh_summary()
+            self._show_path()
+            self._status(f"Invoice #{entry.invoice_id} marked as paid.")
         except Exception as exc:
-            status.update(f"Error marking paid: {exc}")
+            self._status(f"Error marking paid: {exc}")
 
     def action_mark_sent(self) -> None:
-        inv_id = self._get_selected_invoice_id()
-        status = self.query_one("#status-label", Label)
-        if not inv_id:
-            status.update("No invoice selected.")
+        selected = self._selected_invoice()
+        if selected is None:
+            self._status("No invoice selected.")
             return
-
-        entries = self.invoice_manager.list_invoices()
-        matching = [e for e in entries if e.invoice_id == inv_id]
-        if not matching:
-            status.update(f"Invoice {inv_id} not found.")
-            return
-
-        company_id = "acme"
-        for cid in self.client_store.list_ids():
-            client_entries = self.invoice_manager.list_invoices(cid)
-            if any(e.invoice_id == inv_id for e in client_entries):
-                company_id = cid
-                break
-
+        company_id, entry = selected
         try:
-            self.invoice_manager.mark_sent(company_id, inv_id)
-            self.refresh_invoices()
-            status.update(f"Invoice #{inv_id} marked as sent.")
+            self.invoice_manager.mark_sent(company_id, entry.invoice_id)
+            self.refresh_summary()
+            self._show_path()
+            self._status(f"Invoice #{entry.invoice_id} marked as sent.")
         except Exception as exc:
-            status.update(f"Error marking sent: {exc}")
+            self._status(f"Error marking sent: {exc}")
 
     def action_process_due(self) -> None:
-        status = self.query_one("#status-label", Label)
         try:
             results = self.invoice_manager.process_due_invoices()
-            self.refresh_invoices()
+            self.refresh_summary()
+            self._show_path()
             if results:
-                status.update(f"Dispatched {len(results)} due invoice(s).")
+                self._status(f"Dispatched {len(results)} due invoice(s).")
             else:
-                status.update("No pending invoices due.")
+                self._status("No pending invoices due.")
         except Exception as exc:
-            status.update(f"Error processing due: {exc}")
+            self._status(f"Error processing due: {exc}")
 
     def action_send_test(self) -> None:
-        inv_id = self._get_selected_invoice_id()
-        status = self.query_one("#status-label", Label)
-        if not inv_id:
-            status.update("No invoice selected.")
+        selected = self._selected_invoice()
+        if selected is None:
+            self._status("No invoice selected.")
             return
-
-        company_id = "acme"
-        for cid in self.client_store.list_ids():
-            client_entries = self.invoice_manager.list_invoices(cid)
-            if any(e.invoice_id == inv_id for e in client_entries):
-                company_id = cid
-                break
-
+        company_id, entry = selected
+        inv_id = entry.invoice_id
         try:
-            from src.invoice.generator import generate_invoice_pdf
             from src.invoice.mail import client_test_invoice, send_invoice_email
             from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_TEST_TO_EMAIL
 
             invoice = client_test_invoice(company_id, invoice_id=inv_id, to_email=INVOICE_TEST_TO_EMAIL)
             msg_id = send_invoice_email(invoice, to_email=INVOICE_TEST_TO_EMAIL, from_email=INVOICE_FROM_EMAIL)
-            status.update(f"Sent test invoice #{inv_id} to {INVOICE_TEST_TO_EMAIL} ({msg_id})")
+            self._status(f"Sent test invoice #{inv_id} to {INVOICE_TEST_TO_EMAIL} ({msg_id})")
         except Exception as exc:
-            status.update(f"Error sending test: {exc}")
+            self._status(f"Error sending test: {exc}")
+
+    def _run_plaid(self, action) -> None:
+        """Pause the TUI so the Plaid command can use the terminal and the browser."""
+        try:
+            with self.suspend():
+                action()
+        except Exception as exc:
+            log_tui_error(self.repo, "plaid command", exc)
+            self._status(f"Plaid error: {exc}. See .logs/tui.log")
+            return
+        self.refresh_bank_overview()
+        self.refresh_ledger()
+        if self._path.resolve() == self.ledger_root.resolve():
+            self._preview_postings()
 
     def action_sync_plaid(self) -> None:
-        status = self.query_one("#ledger-status", Label)
-        try:
-            run_plaid_sync()
-            self.refresh_all()
-            status.update("Plaid sync completed.")
-        except Exception as exc:
-            status.update(f"Plaid sync error: {exc}")
+        self._status("Pulling transactions from the connected Plaid items.")
+        self._run_plaid(run_plaid_sync)
+        self._status("Plaid sync finished. Open the ledger with space l. b shows sandbox rows.")
 
     def action_connect_sandbox(self) -> None:
-        status = self.query_one("#ledger-status", Label)
         try:
             service = self.bank_service or DefaultBankConnectionService()
             access_token, item_id, accounts = service.create_sandbox_item()
@@ -630,15 +944,19 @@ class AutobeanApp(App[None]):
                 accounts=accounts,
                 institution="First Platypus Bank (Sandbox)",
             )
-            self.refresh_all()
-            status.update(f"Connected sandbox bank with {len(accounts)} accounts.")
+            self.refresh_bank_overview()
+            self._status(f"Connected sandbox bank with {len(accounts)} accounts. That is not your Chase login.")
         except Exception as exc:
-            status.update(f"Failed to connect sandbox bank: {exc}")
+            log_tui_error(self.repo, "plaid sandbox connect", exc)
+            self._status(f"Failed to connect sandbox bank: {exc}")
 
     def action_connect_bank(self) -> None:
-        status = self.query_one("#ledger-status", Label)
-        status.update("Run 'ab plaid connect' in terminal to open Plaid Link in your browser.")
+        environment = os.environ.get("PLAID_ENVIRONMENT", "sandbox").strip() or "sandbox"
+        self._status(f"Plaid Link is using the {environment} environment. The TUI pauses until the browser finishes.")
+        self._run_plaid(lambda: connect_plaid_account(sandbox=False, port=4321, replace=False))
+        self._status(f"Plaid Link finished ({environment}). Sync Plaid Bank Transactions to download.")
 
     def action_reconnect_bank(self) -> None:
-        status = self.query_one("#ledger-status", Label)
-        status.update("Run 'ab plaid reconnect' in terminal to re-authenticate.")
+        self._status("Plaid update mode. The TUI pauses until the browser finishes.")
+        self._run_plaid(lambda: reconnect_plaid_account(token=None, port=4321))
+        self._status("Plaid reconnect finished. Sync Plaid Bank Transactions to download.")

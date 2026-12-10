@@ -114,6 +114,7 @@ def client_test_invoice(
         service_period=svc_period,
         service_start=svc_start,
         service_end=svc_end,
+        notes=(meta.notes if meta else "") or "",
     ).model_copy(update={"client_email": to_email, "pay_url": pay_url})
 
 
@@ -181,5 +182,6 @@ def client_live_invoice(
         service_start=svc_start,
         service_end=svc_end,
         payment_methods=record.agreement.payment_methods,
+        notes=(meta.notes if meta else "") or "",
     )
     return invoice, to_emails, cc_emails, bcc_emails

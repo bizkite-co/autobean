@@ -1,9 +1,9 @@
 """Render QuickBooks-style HTML and plain-text invoice email bodies."""
 
-from datetime import date
-from decimal import Decimal
 import html
 import re
+from datetime import date
+from decimal import Decimal
 
 from markdown_it import MarkdownIt
 
@@ -51,15 +51,18 @@ def render_plain_text(invoice: Invoice) -> str:
     lines = [
         f"Dear {client_name},",
         "",
-        "We appreciate your business. Please find your invoice details below. "
-        "Feel free to contact us if you have any questions.",
-        "",
+    ]
+    if invoice.opening:
+        lines.extend([invoice.opening, ""])
+    if invoice.notes:
+        lines.extend([f"Note: {invoice.notes}", ""])
+    lines.extend([
         "=" * 50,
         f"INVOICE {invoice.invoice_id}",
         "=" * 50,
         f"Bill To:     {client_name}",
         f"Issue Date:  {format_date(invoice.issue_date)}",
-    ]
+    ])
 
     if invoice.service_period:
         lines.append(f"Coverage:    {invoice.service_period}")
@@ -97,12 +100,6 @@ def render_plain_text(invoice: Invoice) -> str:
             "",
             "Payment Instructions:",
             *[f"• {m}" for m in invoice.payment_methods],
-        ])
-
-    if invoice.notes:
-        lines.extend([
-            "",
-            f"Note: {invoice.notes}",
         ])
 
     issuer_name = invoice.issuer.name if invoice.issuer else "BizKite LLC"
@@ -158,6 +155,23 @@ def render_html(invoice: Invoice) -> str:
         """)
 
     line_items_markup = "\n".join(items_html)
+    opening_html = ""
+    if invoice.opening:
+        opening_html = (
+            '<p style="margin: 0 0 24px 0; font-size: 15px; line-height: 1.6; color: #334155;">'
+            f"{html.escape(invoice.opening)}</p>"
+        )
+    notes_html = ""
+    if invoice.notes:
+        note = html.escape(invoice.notes)
+        notes_html = (
+            '<div style="margin: 0 0 24px; padding: 12px 14px; background-color: #f8fafc; '
+            'border: 1px solid #e2e8f0; border-radius: 6px;">'
+            '<div style="font-size: 11px; font-weight: 700; letter-spacing: 0.05em; '
+            'text-transform: uppercase; color: #64748b; margin-bottom: 4px;">Note</div>'
+            f'<div style="font-size: 14px; line-height: 1.5; color: #334155;">{note}</div>'
+            "</div>"
+        )
 
     # Stripe Payment Button section
     pay_button_html = ""
@@ -239,9 +253,9 @@ def render_html(invoice: Invoice) -> str:
               <p style="margin: 0 0 16px 0; font-size: 16px; line-height: 1.5; color: #0f172a;">
                 Dear {client_name},
               </p>
-              <p style="margin: 0 0 24px 0; font-size: 15px; line-height: 1.6; color: #334155;">
-                We appreciate your business. Please find your invoice details below. Feel free to contact us if you have any questions.
-              </p>
+              {opening_html}
+
+              {notes_html}
 
               <!-- QuickBooks-style Highlight Card -->
               <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; margin-bottom: 32px;">

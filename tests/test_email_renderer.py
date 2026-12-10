@@ -105,9 +105,28 @@ def test_render_html_without_pay_url_shows_payment_methods() -> None:
     assert "Check to BizKite LLC" in rich_html
 
 
+def test_render_html_shows_a_note_when_one_is_set() -> None:
+    inv = _sample_invoice(
+        opening="Please confirm that you received this invoice. We appreciate your business.",
+        notes="Response to the UpGuard review. Follow-up work is scheduled for January.",
+    )
+    rich_html = render_html(inv)
+    plain = render_plain_text(inv)
+    assert ">Note</div>" in rich_html
+    assert "Response to the UpGuard review." in rich_html
+    assert "Note: Response to the UpGuard review." in plain
+    assert plain.index("We appreciate your business") < plain.index("Note:") < plain.index("INVOICE")
+    assert rich_html.index("We appreciate your business") < rich_html.index(">Note</div>") < rich_html.index("Amount Due")
+
+
+def test_render_html_omits_the_note_box_when_empty() -> None:
+    assert ">Note</div>" not in render_html(_sample_invoice())
+
+
 def test_render_invoice_email_returns_both() -> None:
     inv = _sample_invoice()
     plain, rich_html = render_invoice_email(inv)
 
     assert plain.startswith("Dear Acme,")
+    assert "Please confirm that you received this invoice." not in plain
     assert rich_html.startswith("<!DOCTYPE html>")

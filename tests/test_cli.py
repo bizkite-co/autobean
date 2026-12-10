@@ -68,28 +68,26 @@ def test_tui_command_palette_ctrl_p() -> None:
 
 
 def test_tui_is_text_based_and_keyboard_driven() -> None:
-    from textual.widgets import Button, TabbedContent
+    from textual.widgets import Button
+
+    from src.browse.station import CURRENT_FILE
     from src.cli.tui import VimDataTable
+    from src.invoice.client_store import default_clients_dir
+
+    repo = default_clients_dir().parent
+    current = repo / CURRENT_FILE
+    before = current.read_text(encoding="utf-8") if current.is_file() else None
 
     async def run() -> None:
         app = AutobeanApp()
         async with app.run_test() as pilot:
-            # 1. No buttons in the UI
             assert len(app.query(Button)) == 0
 
-            # 2. Number keys switch tabs
-            tabs = app.query_one(TabbedContent)
-            assert tabs.active == "tab-ledger"
-            await pilot.press("2")
-            assert tabs.active == "tab-invoices"
-            await pilot.press("3")
-            assert tabs.active == "tab-clients"
-            await pilot.press("4")
-            assert tabs.active == "tab-overview"
-            await pilot.press("1")
-            assert tabs.active == "tab-ledger"
+            await pilot.press("space", "c")
+            assert "clients" in str(app.query_one("#path-label", Static).render())
+            await pilot.press("space", "l")
+            assert app.query_one("#focus-column").has_class("ledger")
 
-            # 3. Vim navigation works on VimDataTable in Ledger tab
             leg_table = app.query_one("#ledger-table", VimDataTable)
             assert leg_table.has_focus
             if leg_table.row_count > 1:
@@ -103,22 +101,24 @@ def test_tui_is_text_based_and_keyboard_driven() -> None:
                 await pilot.press("g")
                 assert leg_table.cursor_row == 0
 
-            # 4. Detail inspection on Enter
-            detail_pane = app.query_one("#ledger-detail-pane", Static)
-            assert not detail_pane.has_class("visible")
+            preview = str(app.query_one("#preview-text", Static).render())
+            assert preview.strip()
             await pilot.press("enter")
-            assert detail_pane.has_class("visible")
-            await pilot.press("enter")
-            assert not detail_pane.has_class("visible")
+            assert str(app.query_one("#preview-text", Static).render()).strip()
 
-            # 5. Filter input on /
             await pilot.press("/")
             filter_input = app.query_one("#ledger-filter")
             assert filter_input.has_focus
 
             await pilot.press("q")
 
-    asyncio.run(run())
+    try:
+        asyncio.run(run())
+    finally:
+        if before is None:
+            current.unlink(missing_ok=True)
+        else:
+            current.write_text(before, encoding="utf-8")
 
 
 def test_send_test_with_stripe_option() -> None:

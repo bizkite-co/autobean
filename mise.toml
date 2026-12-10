@@ -3,9 +3,13 @@
 [env]
 # Gitignored .env is per checkout. uat sets Plaid sandbox; .gwt/main sets production.
 _.file = ".env"
-_.path = [".venv/bin", "bin"]
 VERKIT_DEV = "{{ env.HOME }}/repos/verkit"
 UV_NO_SYNC = "1"   # keep uv from replacing the editable install with PyPI's
+
+[settings]
+# Activate the .venv next to the nearest uv.lock. A worktree uses its own
+# lock and its own .venv. Outside this repo, this does not put a venv on PATH.
+python.uv_venv_auto = "source"
 
 [tasks.install]
 run = '''

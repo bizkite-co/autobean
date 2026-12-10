@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -76,22 +77,34 @@ LINK_HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
 
   <script>
+    let handedOff = false;
     const linkHandler = Plaid.create({
       token: '__LINK_TOKEN__',
       onSuccess: async (public_token, metadata) => {
-        document.getElementById('spinner').style.display = 'none';
-        document.getElementById('msg').innerHTML = '<span class="success">Bank connected successfully!</span><br><br>You can now close this tab and return to your terminal.';
+        handedOff = true;
+        document.getElementById('msg').innerHTML = 'Sending the connection to the terminal...';
+        const institution = metadata && metadata.institution ? metadata.institution : null;
+        const accounts = metadata && metadata.accounts ? metadata.accounts : [];
         try {
-          await fetch('/callback', {
+          const response = await fetch('/callback', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ public_token, metadata })
+            body: JSON.stringify({ public_token, metadata: { institution, accounts } })
           });
+          document.getElementById('spinner').style.display = 'none';
+          if (!response.ok) {
+            throw new Error('callback failed');
+          }
+          document.getElementById('msg').innerHTML = '<span class="success">Bank connected successfully!</span><br><br>You can now close this tab and return to your terminal.';
         } catch (e) {
-          console.error(e);
+          document.getElementById('spinner').style.display = 'none';
+          document.getElementById('msg').innerHTML = '<span class="error">The terminal did not receive this connection.</span><br>Run <code>ab plaid connect</code> again.';
         }
       },
       onExit: async (err, metadata) => {
+        if (handedOff) {
+          return;
+        }
         document.getElementById('spinner').style.display = 'none';
         if (err) {
           document.getElementById('msg').innerHTML = '<span class="error">Connection failed:</span><br>' + (err.display_message || err.error_message);
@@ -102,7 +115,7 @@ LINK_HTML_TEMPLATE = """<!DOCTYPE html>
           await fetch('/exit', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ error: err })
+            body: JSON.stringify({ error: err ? { error_code: err.error_code, error_message: err.error_message } : null })
           });
         } catch (e) {}
       }
@@ -158,7 +171,16 @@ class _LinkCallbackHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(b'{"status":"exited"}')
-            self.done_event.set()
+            # Link can exit as the success handoff starts. Give /callback time to arrive.
+            done = self.done_event
+
+            def finish_exit() -> None:
+                if self.__class__.result is None:
+                    done.set()
+
+            timer = threading.Timer(2, finish_exit)
+            timer.daemon = True
+            timer.start()
         else:
             self.send_response(404)
             self.end_headers()
@@ -190,12 +212,17 @@ def run_plaid_link_server(
         raise RuntimeError(f"Could not bind local callback server on ports {port}-{port + 9}")
 
     url = f"http://127.0.0.1:{selected_port}"
+    sys.__stdout__.write(f"Plaid Link: {url}\n")
+    sys.__stdout__.flush()
 
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
 
     if open_browser:
-        webbrowser.open(url)
+        opened = webbrowser.open(url)
+        if not opened:
+            sys.__stdout__.write("The browser did not open. Use the Plaid Link line above.\n")
+            sys.__stdout__.flush()
 
     try:
         finished = done_event.wait(timeout=timeout_seconds)

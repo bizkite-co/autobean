@@ -12,8 +12,9 @@ from src.invoice import secrets
 
 
 @pytest.fixture(autouse=True)
-def _clear_op_cache() -> None:
+def _clear_op_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     secrets._CACHE.clear()
+    monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
 
 
 def test_uat_secret_comes_from_1password_when_the_environment_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -40,6 +41,25 @@ def test_production_secret_uses_the_password_field(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("src.bank.credentials.resolve_secret", lambda value: seen.append(value) or "prod-secret")
     assert plaid_credentials()[1] == "prod-secret"
     assert seen == [PLAID_SECRET_PROD]
+
+
+def test_production_context_ignores_the_sandbox_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOBEAN_CONTEXT", "production")
+    monkeypatch.setenv("PLAID_ENVIRONMENT", "sandbox")
+    monkeypatch.setenv("PLAID_SECRET", PLAID_SECRET_UAT)
+    monkeypatch.setenv("PLAID_CLIENT_ID", "sandbox-client")
+    seen: list[tuple[str, ...]] = []
+
+    def read_op(*refs: str) -> list[str]:
+        seen.append(refs)
+        return ["client-id", "prod-secret"]
+
+    monkeypatch.setattr("src.bank.credentials.read_op", read_op)
+    client_id, secret, environment = plaid_credentials()
+    assert seen == [(PLAID_CLIENT_ID_UAT, PLAID_SECRET_PROD)]
+    assert client_id == "client-id"
+    assert secret == "prod-secret"
+    assert environment == "production"
 
 
 def test_environment_reference_wins(monkeypatch: pytest.MonkeyPatch) -> None:
