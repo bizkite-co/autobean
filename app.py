@@ -3,13 +3,17 @@ from pathlib import Path
 
 import aws_cdk as cdk
 
+from cdk.stacks.book_archive import BookArchiveStack
 from cdk.stacks.data_pipeline import DataPipelineStack
 from cdk.stacks.identity import OnePasswordSyncStack
 from cdk.stacks.invoicing import InvoicingStack
+from cdk.target import deployment_environment
 
 app = cdk.App()
-DataPipelineStack(app, "AutoBeanDataPipeline")
-InvoicingStack(app, "AutoBeanInvoicing")
+env = deployment_environment()
+DataPipelineStack(app, "AutoBeanDataPipeline", env=env)
+InvoicingStack(app, "AutoBeanInvoicing", env=env)
+BookArchiveStack(app, "AutoBeanBookArchive", env=env)
 
 metadata_path = Path("data/1password/saml-metadata.xml")
 saml_subject = str(

@@ -22,6 +22,8 @@ mise.local.toml
 # Local data
 .autobean/
 .logs/
+# Symlink to ~/.local/share/abean. The book stays out of git.
+abean_data
 
 # Raw bank, tax, and Intuit downloads. The ledger is the reviewed copy.
 sources/intuit/
