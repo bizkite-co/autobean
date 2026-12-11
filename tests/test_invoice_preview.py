@@ -4,7 +4,10 @@ import asyncio
 from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
+from io import StringIO
 from pathlib import Path
+
+from rich.console import Console
 
 from src.browse.highlight import preview_plain
 from src.cli.tui import PREVIEW_SEEK_LINES, AutobeanApp, nvim_argv
@@ -233,6 +236,61 @@ def test_e_opens_the_selected_invoice_in_nvim(tmp_path: Path, monkeypatch) -> No
 
     asyncio.run(run())
     assert opened == [["/usr/bin/nvim", str(document.resolve())]]
+
+
+class _Payments:
+    def __init__(self, transactions: list[Transaction]) -> None:
+        self.transactions = transactions
+
+    def get_transactions(self, filter_spec: object | None = None) -> list[Transaction]:
+        return list(self.transactions)
+
+
+def test_ledger_payment_shows_the_related_invoice(tmp_path: Path) -> None:
+    _client(
+        tmp_path,
+        "\n".join(
+            [
+                "[invoice]",
+                'id = "1064"',
+                "date = 2026-12-15",
+                "due_date = 2027-01-01",
+                'period = "2026-12"',
+                "",
+                "[[added]]",
+                'id = "extra"',
+                'title = "Extra work"',
+                'disposition = "additional"',
+                'hours = "2"',
+                "",
+            ]
+        ),
+        "1064",
+        "2026-12.toml",
+    )
+    manager = DefaultInvoiceManager(tmp_path)
+    assert manager.preview_invoice_by_id("1064")
+    assert "INVOICE 1064" in (manager.preview_invoice_by_id("1064") or "")
+    assert manager.preview_invoice_by_id("9999") is None
+    payment = Transaction(
+        date=date(2026, 12, 4),
+        payee="ACME",
+        narration="VENDOR PMT",
+        metadata={"invoice_id": "1064"},
+    )
+    app = AutobeanApp(invoice_manager=manager, ledger_service=_Payments([payment]))
+
+    async def run() -> None:
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.press("space", "l")
+            rendered = StringIO()
+            Console(file=rendered, width=120, force_terminal=False).print(app.query_one("#preview-text").content)
+            shown = rendered.getvalue()
+            assert "INVOICE 1064" in shown
+            assert "Extra work" in shown
+            assert "ACME" in shown
+
+    asyncio.run(run())
 
 
 def test_nvim_argv_uses_the_editor_when_nvim_is_missing(monkeypatch, tmp_path: Path) -> None:

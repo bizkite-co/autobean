@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
+from rich.console import Group
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -27,7 +28,10 @@ from textual.widgets import DataTable, Footer, Header, Input, Label, Static
 from verkit.keys import VIM_BINDINGS
 from verkit.theme import DEFAULT as theme
 
+from src.activity import read_activity
+from src.archive.service import sync_current_books, sync_summary
 from src.bank.service import BankConnectionManager, DefaultBankConnectionService
+from src.bank.sync_service import sync_configured_accounts
 from src.books import autobean_home, book_environment, book_label
 from src.browse.highlight import highlight_preview
 from src.browse.station import (
@@ -43,7 +47,7 @@ from src.browse.station import (
     save_current,
 )
 from src.cli.ledger import _format_transaction_accounts, _format_transaction_amount
-from src.cli.plaid import connect_plaid_account, reconnect_plaid_account, run_plaid_sync
+from src.cli.plaid import connect_plaid_account, reconnect_plaid_account
 from src.cli.tui_log import log_tui_error
 from src.invoice.client_store import TomlClientDirectory
 from src.invoice.reports import generate_invoice_summary
@@ -108,6 +112,8 @@ COMMANDS = (
     ("ledger", "View transactions and query history"),
     ("ledger balances", "Show account balances across the ledger"),
     ("plaid sync", "Sync transactions from Plaid bank accounts"),
+    ("sync", "Upload the current book and client files to S3"),
+    ("log", "Show today's structured activity log"),
     ("plaid connect", "Connect bank account via Plaid Link"),
     ("plaid reconnect", "Resolve ITEM_LOGIN_REQUIRED in update mode"),
     ("plaid accounts", "List configured bank accounts & mappings"),
@@ -208,12 +214,12 @@ class AutobeanCommandProvider(Provider):
             ("Show Help", app.action_help, "Show the command list and invoice config"),
             ("Filter Ledger Transactions", app.action_focus_filter, "Focus the filter input in the ledger"),
             ("Sync Plaid Bank Transactions", app.action_sync_plaid, "Fetch latest transactions from connected bank feeds"),
+            ("Sync Books to S3", app.action_sync_books, "Upload this book and the client files without leaving the TUI"),
+            ("Show Activity Log", app.action_show_activity, "Show today's structured activity log"),
             ("Connect Bank Account (Plaid Link)", app.action_connect_bank, "Open browser to connect a bank account via Plaid Link"),
             ("Connect Sandbox Bank (Instant)", app.action_connect_sandbox, "Instantly generate and connect a test sandbox bank"),
             ("Reconnect Bank Account", app.action_reconnect_bank, "Re-authenticate an expired bank account in update mode"),
             ("Refresh All Data", app.action_refresh_all, "Reload ledger transactions and the current directory"),
-            ("Mark Selected Invoice as Paid", app.action_mark_paid, "Transition selected invoice to paid/ and record payment"),
-            ("Mark Selected Invoice as Sent", app.action_mark_sent, "Transition selected invoice to sent/ and archive PDF"),
             ("Process Due Invoices", app.action_process_due, "Send all pending invoices whose issue date is due"),
             ("Send Test Invoice", app.action_send_test, "Dispatch test email for selected invoice to test recipient"),
             ("Edit in Neovim", app.action_edit_file, "Open the selected file in Neovim"),
@@ -239,12 +245,9 @@ class AutobeanApp(App[None]):
         Binding("space", "leader", "Jump", show=True),
         Binding("question_mark", "help", "Help", show=True),
         Binding("/", "focus_filter", "Filter", show=True),
-        Binding("p", "mark_paid", "Mark Paid", show=True),
-        Binding("s", "mark_sent", "Mark Sent", show=True),
         Binding("d", "process_due", "Process Due", show=True),
         Binding("t", "send_test", "Send Test", show=True),
         Binding("r", "refresh_all", "Refresh", show=True),
-        Binding("b", "toggle_sandbox", "Sandbox", show=True),
         Binding("J", "preview_down", "Preview down", show=True),
         Binding("K", "preview_up", "Preview up", show=True),
         Binding("e", "edit_file", "Edit", show=True),
@@ -317,12 +320,10 @@ class AutobeanApp(App[None]):
         height: 1;
     }
     #book-banner.production {
-        background: $error;
-        color: $text;
+        color: green;
     }
     #book-banner.sandbox {
-        background: $warning;
-        color: $text;
+        color: yellow;
     }
     #status-label {
         color: $accent;
@@ -352,7 +353,6 @@ class AutobeanApp(App[None]):
         self._leader = False
         self._rendering = False
         self._ledger_transactions: list[Transaction] = []
-        self._show_sandbox = False
         self._sandbox_account_ids = sandbox_plaid_account_ids()
 
     def compose(self) -> ComposeResult:
@@ -472,10 +472,9 @@ class AutobeanApp(App[None]):
         leg_table.clear()
         filter_spec = LedgerFilter(query=query) if query else None
         loaded = self.ledger_service.get_transactions(filter_spec)
-        if self._show_sandbox:
-            self._ledger_transactions = loaded
-        else:
-            self._ledger_transactions = [txn for txn in loaded if not self._is_sandbox(txn)]
+        if book_environment() == "production":
+            loaded = [txn for txn in loaded if not self._is_sandbox(txn)]
+        self._ledger_transactions = loaded
 
         for idx, txn in enumerate(self._ledger_transactions):
             leg_table.add_row(
@@ -489,25 +488,11 @@ class AutobeanApp(App[None]):
 
         status = self.query_one("#ledger-status", Label)
         filter_msg = f" matching '{query}'" if query else ""
-        if book_environment() == "sandbox":
-            row_msg = ""
-        elif self._show_sandbox:
-            row_msg = " Sandbox rows shown."
-        else:
-            row_msg = " Sandbox rows hidden."
-        status.update(
-            f"{book_label()}  {len(self._ledger_transactions)} transaction(s){filter_msg}.{row_msg}"
-        )
+        status.update(f"{book_label()}  {len(self._ledger_transactions)} transaction(s){filter_msg}.")
 
     def _is_sandbox(self, txn: Transaction) -> bool:
         account_id = txn.metadata.get("plaid_account_id", "")
         return bool(account_id and account_id in self._sandbox_account_ids)
-
-    def action_toggle_sandbox(self) -> None:
-        """Show or hide the Plaid sandbox feed. Production and QuickBooks rows stay."""
-        self._show_sandbox = not self._show_sandbox
-        query = self.query_one("#ledger-filter", Input).value.strip()
-        self.refresh_ledger(query or None)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "ledger-filter":
@@ -753,8 +738,25 @@ class AutobeanApp(App[None]):
                 posting.flag or "",
                 meta,
             )
-        body.update(table)
+        invoice_text = self._linked_invoice_text(txn)
+        if invoice_text:
+            body.update(Group(Text(invoice_text), Text(""), table))
+        else:
+            body.update(table)
         self.query_one("#preview-pane", VerticalScroll).scroll_home(animate=False)
+
+    def _linked_invoice_text(self, txn: Transaction) -> str:
+        invoice_id = txn.metadata.get("invoice_id", "").strip()
+        if not invoice_id:
+            return ""
+        try:
+            text = self.invoice_manager.preview_invoice_by_id(invoice_id)
+        except Exception as exc:
+            log_tui_error(self.repo, f"invoice {invoice_id} from ledger", exc)
+            return f"Invoice #{invoice_id} could not be shown: {exc}"
+        if text:
+            return text
+        return f"Invoice #{invoice_id} is not in the client files."
 
     def _selected_invoice(self) -> tuple[str, Any] | None:
         entry = self._focused_entry()
@@ -857,35 +859,6 @@ class AutobeanApp(App[None]):
         status = self.query_one("#status-label", Label)
         status.update("Refreshed all data.")
 
-    def action_mark_paid(self) -> None:
-        selected = self._selected_invoice()
-        if selected is None:
-            self._status("No invoice selected.")
-            return
-        company_id, entry = selected
-        try:
-            self.invoice_manager.mark_paid(company_id, entry.invoice_id)
-            self.refresh_ledger()
-            self.refresh_summary()
-            self._show_path()
-            self._status(f"Invoice #{entry.invoice_id} marked as paid.")
-        except Exception as exc:
-            self._status(f"Error marking paid: {exc}")
-
-    def action_mark_sent(self) -> None:
-        selected = self._selected_invoice()
-        if selected is None:
-            self._status("No invoice selected.")
-            return
-        company_id, entry = selected
-        try:
-            self.invoice_manager.mark_sent(company_id, entry.invoice_id)
-            self.refresh_summary()
-            self._show_path()
-            self._status(f"Invoice #{entry.invoice_id} marked as sent.")
-        except Exception as exc:
-            self._status(f"Error marking sent: {exc}")
-
     def action_process_due(self) -> None:
         try:
             results = self.invoice_manager.process_due_invoices()
@@ -931,8 +904,40 @@ class AutobeanApp(App[None]):
 
     def action_sync_plaid(self) -> None:
         self._status("Pulling transactions from the connected Plaid items.")
-        self._run_plaid(run_plaid_sync)
-        self._status("Plaid sync finished. Open the ledger with space l. b shows sandbox rows.")
+        try:
+            report = sync_configured_accounts()
+        except Exception as exc:
+            log_tui_error(self.repo, "plaid sync", exc)
+            self._status(f"Plaid error: {exc}. See .logs/tui.log")
+            return
+        self.refresh_bank_overview()
+        self.refresh_ledger()
+        if self._path.resolve() == self.ledger_root.resolve():
+            self._preview_postings()
+        self._status(f"{report.summary} Open the ledger with space l.")
+
+    def action_sync_books(self) -> None:
+        profile = os.environ.get("AWS_PROFILE", "").strip() or "the default AWS credentials"
+        self._status(f"Uploading this book to S3 with {profile}.")
+        try:
+            report = sync_current_books(clients_root=self.clients_root)
+        except Exception as exc:
+            log_tui_error(self.repo, "book sync", exc)
+            self._status(f"Book sync failed: {exc}")
+            return
+        self._status(f"{sync_summary(report)} Profile {profile}.")
+
+    def action_show_activity(self) -> None:
+        rows = read_activity()
+        body = self.query_one("#preview-text", Static)
+        if not rows:
+            body.update("No activity recorded today.")
+            self._status("No activity recorded today.")
+            return
+        lines = [f"{row.get('timestamp', '')}  {row.get('message', '')}" for row in rows]
+        body.update("\n".join(lines))
+        self.query_one("#preview-pane", VerticalScroll).scroll_home(animate=False)
+        self._status(f"{len(rows)} activity events today.")
 
     def action_connect_sandbox(self) -> None:
         try:

@@ -1,12 +1,16 @@
 """Books sync uploads ledger and clients, and skips unchanged files."""
 
+import asyncio
 import json
 from pathlib import Path
 
 from click.testing import CliRunner
 
-from src.archive.books import FileStamp, iter_book_files, load_manifest, sync_books
+from src.archive.books import FileStamp, SyncReport, iter_book_files, load_manifest, sync_books
 from src.cli.main import cli
+from src.cli.tui import AutobeanApp
+from src.invoice.service import DefaultInvoiceManager
+from src.models.transaction import Transaction
 
 
 class MemoryStore:
@@ -105,19 +109,63 @@ def test_manifest_round_trip(tmp_path: Path) -> None:
     ]
 
 
-def test_sync_command_dry_run(tmp_path: Path, monkeypatch) -> None:
-    _tree(tmp_path)
-    monkeypatch.chdir(tmp_path)
+def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
+    home = tmp_path / "home"
+    (home / "ledger").mkdir(parents=True)
+    (home / "ledger" / "main.beancount").write_text("open Assets:Bank\n", encoding="utf-8")
+    (home / "reconciliations").mkdir()
+    (home / "reconciliations" / "note.json").write_text("{}\n", encoding="utf-8")
+    (home / "config").mkdir()
+    (home / "config" / "accounts.json").write_text('{"token": "secret"}\n', encoding="utf-8")
+    clients = tmp_path / "clients" / "acme"
+    clients.mkdir(parents=True)
+    (clients / "config.toml").write_text("id = 'acme'\n", encoding="utf-8")
+    monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
+    monkeypatch.setenv("AUTOBEAN_HOME", str(home))
+    monkeypatch.setattr("src.archive.service.default_clients_dir", lambda: tmp_path / "clients")
     result = CliRunner().invoke(cli, ["sync", "--bucket", "autobean-prod", "--dry-run"])
     assert result.exit_code == 0
     assert "ledger/main.beancount" in result.output
+    assert "reconciliations/note.json" in result.output
+    assert "clients/acme/config.toml" in result.output
     assert "would upload" in result.output
     assert "accounts.json" not in result.output
-    assert not (tmp_path / ".autobean" / "s3-sync.json").exists()
+    assert not (home / ".autobean" / "s3-sync.json").exists()
+
+
+class _EmptyLedger:
+    def get_transactions(self, filter_spec: object | None = None) -> list[Transaction]:
+        return []
+
+
+def test_tui_uploads_the_open_book(tmp_path: Path, monkeypatch) -> None:
+    seen: dict[str, Path] = {}
+
+    def _sync(*, clients_root: Path) -> SyncReport:
+        seen["clients"] = clients_root
+        return SyncReport("autobean-prod", ("ledger/main.beancount",), (), (), False)
+
+    monkeypatch.setattr("src.cli.tui.sync_current_books", _sync)
+    monkeypatch.setenv("AWS_PROFILE", "autobean-prod-agent")
+    app = AutobeanApp(
+        invoice_manager=DefaultInvoiceManager(tmp_path),
+        ledger_service=_EmptyLedger(),
+    )
+
+    async def run() -> None:
+        async with app.run_test(size=(100, 24)):
+            app.action_sync_books()
+            status = str(app.query_one("#status-label").render())
+            assert "1 uploaded" in status
+            assert "autobean-prod-agent" in status
+
+    asyncio.run(run())
+    assert seen["clients"] == tmp_path
 
 
 def test_sync_command_requires_a_bucket(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
+    monkeypatch.setenv("AUTOBEAN_HOME", str(tmp_path))
     monkeypatch.delenv("AUTOBEAN_S3_BUCKET", raising=False)
     result = CliRunner().invoke(cli, ["sync"])
     assert result.exit_code == 1

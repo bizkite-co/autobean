@@ -257,6 +257,23 @@ cli.add_command(sync_cmd)
 
 
 
+@cli.command("log")
+@click.option("--date", "day", default=None, help="Local day YYYY-MM-DD. Defaults to today.")
+def activity_log(day: str | None) -> None:
+    """Show one day of the structured activity log."""
+    from datetime import date
+
+    from src.activity import read_activity
+
+    when = date.fromisoformat(day) if day else None
+    rows = read_activity(when)
+    if not rows:
+        console.print("No activity recorded for that day.", style="dim")
+        return
+    for row in rows:
+        console.print(f"{row.get('timestamp', '')}  {row.get('message', '')}", markup=False, emoji=False)
+
+
 @cli.command()
 def tui() -> None:
     """Open the Autobean terminal UI."""

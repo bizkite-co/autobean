@@ -5,6 +5,7 @@ import inspect
 from contextlib import nullcontext
 from pathlib import Path
 
+from src.bank.sync_service import SyncReport
 from src.cli.plaid import connect_plaid_account
 from src.cli.tui import AutobeanApp
 from src.invoice.service import DefaultInvoiceManager
@@ -28,7 +29,11 @@ def test_palette_connect_and_sync_call_plaid(tmp_path: Path, monkeypatch) -> Non
         "src.cli.tui.connect_plaid_account",
         lambda sandbox, port, replace: calls.append(("connect", sandbox, port, replace)),
     )
-    monkeypatch.setattr("src.cli.tui.run_plaid_sync", lambda: calls.append(("sync",)))
+    def _sync() -> SyncReport:
+        calls.append(("sync",))
+        return SyncReport(status="ok")
+
+    monkeypatch.setattr("src.cli.tui.sync_configured_accounts", _sync)
     monkeypatch.setattr(
         "src.cli.tui.reconnect_plaid_account",
         lambda token, port: calls.append(("reconnect", token, port)),

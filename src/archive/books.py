@@ -99,11 +99,14 @@ def sync_books(
     *,
     dry_run: bool = False,
     delete: bool = False,
+    sources: tuple[tuple[str, Path], ...] | None = None,
 ) -> SyncReport:
     """Upload changed books and record them in the local manifest.
 
-    ``delete`` removes manifest keys whose local file is gone. It does not
-    list the bucket, so objects written by the data pipeline stay in place.
+    ``sources`` is ``(object prefix, directory)``. The default is ``ledger/``
+    and ``clients/`` under ``root``. ``delete`` removes manifest keys whose
+    local file is gone. It does not list the bucket, so objects written by
+    the data pipeline stay in place.
     """
     name = bucket.strip()
     if not name:
@@ -116,8 +119,8 @@ def sync_books(
     uploaded: list[str] = []
     unchanged: list[str] = []
 
-    for path in iter_book_files(root):
-        key = path.relative_to(root).as_posix()
+    chosen = sources if sources is not None else tuple((prefix, root / prefix) for prefix in PREFIXES)
+    for key, path in _source_files(chosen):
         stat = path.stat()
         stamp = FileStamp(size=stat.st_size, mtime_ns=stat.st_mtime_ns)
         current[key] = stamp
@@ -153,6 +156,18 @@ def sync_books(
         removed=tuple(deleted),
         dry_run=dry_run,
     )
+
+
+def _source_files(sources: tuple[tuple[str, Path], ...]) -> tuple[tuple[str, Path], ...]:
+    found: list[tuple[str, Path]] = []
+    for prefix, base in sources:
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file() or path.is_symlink() or _blocked(path):
+                continue
+            found.append((f"{prefix}/{path.relative_to(base).as_posix()}", path))
+    return tuple(found)
 
 
 def _blocked(path: Path) -> bool:

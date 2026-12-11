@@ -46,6 +46,10 @@ class InvoiceManager(Protocol):
         """Plain-text view of one registered invoice."""
         ...
 
+    def preview_invoice_by_id(self, invoice_id: str) -> str | None:
+        """Plain-text view of one invoice, searched across clients."""
+        ...
+
     def create_invoice(
         self,
         company_id: str,
@@ -133,6 +137,14 @@ class DefaultInvoiceManager:
                 document = get_client_invoices_dir(company_id, self.clients_root) / entry.file_path
                 return invoice_preview_text(company_id, document, self.clients_root)
         raise KeyError(f"Invoice {invoice_id} not found for {company_id}")
+
+    def preview_invoice_by_id(self, invoice_id: str) -> str | None:
+        for company_id in self.client_dir.list_ids():
+            try:
+                return self.preview_invoice(company_id, invoice_id)
+            except KeyError:
+                continue
+        return None
 
     def create_invoice(
         self,

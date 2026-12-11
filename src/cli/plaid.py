@@ -2,119 +2,59 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 import rich_click as click
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from src.adapters.beancount_target import format_transactions
-from src.adapters.plaid_source import PlaidClientFactory
-from src.bank.credentials import plaid_credentials
+from src.activity import record
 from src.bank.link_server import run_plaid_link_server
 from src.bank.service import BankAccountInfo, DefaultBankConnectionService
-from src.books import ensure_book_environment, ledger_dir, state_dir
+from src.bank.sync_service import SyncReport, sync_configured_accounts
+from src.books import ensure_book_environment
 from src.cli.console import console
-from src.cli.stores import LocalCursorStore, LocalDedupStore
-from src.orchestrator.sync import PlaidSyncOrchestrator, SyncResult
-
-def _write_ledger(result: SyncResult) -> str:
-    import datetime as dt
-
-    entries = result.new_transactions + result.modified_transactions
-    if not entries:
-        return ""
-
-    journal = format_transactions(entries)
-    date_str = dt.datetime.now(dt.UTC).strftime("%Y/%m/%d")
-    key = f"{date_str}/plaid.beancount"
-    path = ledger_dir() / key
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    if path.exists():
-        with open(path, "a") as f:
-            f.write("\n" + journal)
-    else:
-        path.write_text(journal)
-
-    return str(path)
 
 
-def run_plaid_sync() -> None:
-    """Core synchronization execution."""
-    ensure_book_environment()
-    client_id, secret, environment = plaid_credentials()
-
-    if not client_id or not secret:
+def _print_sync_report(report: SyncReport) -> None:
+    if report.status == "missing_credentials":
         console.print(
             "Set [warning]PLAID_CLIENT_ID[/] and [warning]PLAID_SECRET[/] environment variables.",
             style="error",
         )
         return
-
-    try:
-        client = PlaidClientFactory.create_client(
-            client_id=client_id,
-            secret=secret,
-            environment=environment,
+    if report.status == "client_error":
+        console.print(f"Error initializing Plaid client: [error]{report.detail}[/]")
+        return
+    if report.status == "unconfigured":
+        console.print(
+            "No accounts configured. Run [bold cyan]ab plaid connect[/] to link a bank account.",
+            style="warning",
         )
-    except Exception as exc:
-        console.print(f"Error initializing Plaid client: [error]{exc}[/]")
         return
-
-    cursor_store = LocalCursorStore(data_dir=str(state_dir()))
-    dedup_store = LocalDedupStore(data_dir=str(state_dir()))
-
-    orchestrator = PlaidSyncOrchestrator(
-        plaid_client=client,
-        cursor_store=cursor_store,
-        dedup_store=dedup_store,
-    )
-
-    service = DefaultBankConnectionService(client=client)
-    accounts = service.list_accounts()
-    if not accounts:
-        console.print("No accounts configured. Run [bold cyan]ab plaid connect[/] to link a bank account.", style="warning")
-        return
-
-    for account in accounts:
-        token = account["access_token"]
-        masked_token = f"{token[:15]}...{token[-4:]}" if len(token) > 20 else token
-        console.print(f"Syncing [info]{masked_token}[/]...")
-
-        account_ids = account.get("account_ids", {})
-        try:
-            results = orchestrator.sync_all(
-                [
-                    {
-                        "access_token": token,
-                        "account_ids": account_ids,
-                    }
-                ]
+    for item in report.outcomes:
+        console.print(f"Syncing [info]{item.token_hint}[/]...")
+        if item.login_required:
+            console.print(
+                "  [error]Login required for item.[/] Credentials or MFA have changed.\n"
+                f"  Run [bold cyan]ab plaid reconnect {item.access_token}[/] to re-authenticate via Plaid Link.",
+                style="warning",
             )
-            result = results[0]
-            if result.new_transactions:
-                path = _write_ledger(result)
-                console.print(
-                    f"  [success]+{len(result.new_transactions)} new[/], "
-                    f"{len(result.modified_transactions)} modified → [dim]{path}[/]"
-                )
-            elif result.modified_transactions:
-                path = _write_ledger(result)
-                console.print(f"  {len(result.modified_transactions)} modified → [dim]{path}[/]")
-            else:
-                console.print("  No new transactions.", style="dim")
-        except Exception as exc:
-            err_msg = str(exc)
-            if "ITEM_LOGIN_REQUIRED" in err_msg:
-                console.print(
-                    f"  [error]🚨 Login required for item.[/] Credentials or MFA have changed.\n"
-                    f"  Run [bold cyan]ab plaid reconnect {token}[/] to re-authenticate via Plaid Link.",
-                    style="warning",
-                )
-            else:
-                console.print(f"  [error]Sync error:[/] {exc}")
+        elif item.error:
+            console.print(f"  [error]Sync error:[/] {item.error}")
+        elif item.new_count:
+            console.print(
+                f"  [success]+{item.new_count} new[/], "
+                f"{item.modified_count} modified → [dim]{item.path}[/]"
+            )
+        elif item.modified_count:
+            console.print(f"  {item.modified_count} modified → [dim]{item.path}[/]")
+        else:
+            console.print("  No new transactions.", style="dim")
+
+
+def run_plaid_sync() -> None:
+    """Print the result of syncing every configured Plaid item."""
+    _print_sync_report(sync_configured_accounts())
 
 
 @click.group(name="plaid", invoke_without_command=True)
@@ -165,6 +105,7 @@ def connect_plaid_account(sandbox: bool = False, port: int = 4321, replace: bool
 
     if sandbox:
         console.print("Creating sandbox bank item with test accounts...", style="info")
+        record("Creating sandbox bank item", event="plaid.connect", sandbox=True)
         try:
             access_token, item_id, accounts = service.create_sandbox_item()
             mappings = service.register_connected_account(
@@ -175,17 +116,27 @@ def connect_plaid_account(sandbox: bool = False, port: int = 4321, replace: bool
                 replace_all=replace,
             )
             console.print("[success]✓ Connected Sandbox Bank successfully![/]")
+            record(
+                "Connected sandbox bank",
+                event="plaid.connect",
+                institution="First Platypus Bank (Sandbox)",
+                accounts=len(accounts),
+                sandbox=True,
+            )
             _display_connected_accounts("First Platypus Bank (Sandbox)", access_token, item_id, accounts)
             console.print("Run [bold cyan]ab plaid[/] to sync transactions immediately.")
         except Exception as exc:
+            record("Sandbox bank connection failed", level="error", event="plaid.connect", error=str(exc), sandbox=True)
             console.print(f"[error]Failed to create sandbox account:[/] {exc}")
         return
 
     # Interactive Plaid Link browser flow
     console.print("Generating Plaid Link token...", style="info")
+    record("Generating Plaid Link token", event="plaid.connect")
     try:
         link_token = service.create_link_token()
     except Exception as exc:
+        record("Plaid Link token failed", level="error", event="plaid.connect", error=str(exc))
         console.print(f"[error]Failed to generate Link token:[/] {exc}")
         return
 
@@ -194,6 +145,7 @@ def connect_plaid_account(sandbox: bool = False, port: int = 4321, replace: bool
 
     result = run_plaid_link_server(link_token=link_token, port=port)
     if not result:
+        record("Plaid Link cancelled", event="plaid.connect", result="cancelled")
         console.print("Connection cancelled or timed out.", style="warning")
         return
 
@@ -212,9 +164,16 @@ def connect_plaid_account(sandbox: bool = False, port: int = 4321, replace: bool
             replace_all=replace,
         )
         console.print(f"[success]✓ Successfully connected {institution_name}![/]")
+        record(
+            f"Connected {institution_name}",
+            event="plaid.connect",
+            institution=institution_name,
+            accounts=len(accounts),
+        )
         _display_connected_accounts(institution_name, access_token, item_id, accounts)
         console.print("Run [bold cyan]ab plaid[/] to download transactions.")
     except Exception as exc:
+        record("Plaid connection failed", level="error", event="plaid.connect", error=str(exc))
         console.print(f"[error]Failed to exchange token or register accounts:[/] {exc}")
 
 
@@ -237,6 +196,7 @@ def reconnect_plaid_account(token: str | None = None, port: int = 4321) -> None:
 
     accounts = service.list_accounts()
     if not accounts:
+        record("No configured accounts found to reconnect", event="plaid.reconnect")
         console.print("No configured accounts found to reconnect.", style="warning")
         return
 
@@ -255,9 +215,11 @@ def reconnect_plaid_account(token: str | None = None, port: int = 4321) -> None:
     console.print(f"Opening browser at [info]http://127.0.0.1:{port}[/] to re-authenticate...", style="info")
     result = run_plaid_link_server(link_token=link_token, port=port)
     if not result:
+        record("Plaid reconnect cancelled", event="plaid.reconnect", result="cancelled")
         console.print("Re-authentication cancelled or timed out.", style="warning")
         return
 
+    record("Plaid reconnect finished", event="plaid.reconnect", result="connected")
     console.print("[success]✓ Re-authentication complete! You can now run [bold cyan]ab plaid[/] to sync.[/]")
 
 
