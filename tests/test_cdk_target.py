@@ -2,7 +2,7 @@
 
 import pytest
 
-from cdk.target import ACCOUNTS, deployment_environment, require_caller
+from cdk.target import ACCOUNTS, deployment_environment, require_caller, toolkit_destination
 
 
 def test_production_context_selects_the_prod_account(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -25,6 +25,10 @@ def test_deploy_refuses_the_other_account(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("AUTOBEAN_CONTEXT", "production")
     with pytest.raises(SystemExit, match="143544032553"):
         require_caller("143544032553")
+
+
+def test_toolkit_destination_is_the_cdk_environment_url() -> None:
+    assert toolkit_destination("227046208770") == "aws://227046208770/us-east-1"
 
 
 def test_deploy_refuses_an_unset_context(monkeypatch: pytest.MonkeyPatch) -> None:

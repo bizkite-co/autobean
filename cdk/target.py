@@ -42,8 +42,17 @@ def require_caller(account_id: str) -> None:
         )
 
 
+def toolkit_destination(account_id: str) -> str:
+    """CDK environment URL, for example ``aws://227046208770/us-east-1``."""
+    return f"aws://{account_id.strip()}/{REGION}"
+
+
 def main() -> None:
-    """Check the current AWS caller, then print the context and account."""
+    """Check the current AWS caller, then print the context and account.
+
+    ``--destination`` prints only the CDK environment URL. Make recipes use
+    that form because ``/bin/sh`` has no Bash process substitution.
+    """
     result = subprocess.run(
         ["aws", "sts", "get-caller-identity", "--query", "Account", "--output", "text"],
         check=False,
@@ -55,6 +64,9 @@ def main() -> None:
         raise SystemExit(result.returncode or 1)
     account_id = result.stdout.strip()
     require_caller(account_id)
+    if "--destination" in sys.argv[1:]:
+        print(toolkit_destination(account_id))
+        return
     print(f"{autobean_context()} {account_id} {REGION}")
 
 

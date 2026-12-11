@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# Recipes use /bin/sh. Make does not honor a shebang on this file.
 .PHONY: help synth toolkit bootstrap diff deploy-books deploy test lint prod
 help: ## Display this help screen
 	@echo "Available commands:"
@@ -15,18 +15,21 @@ synth: ## Synth the CDK stacks for this context
 # before CloudFormation is asked to change the account.
 toolkit: ## Bootstrap this account when the CDK toolkit is absent
 	@set -e; \
-	read _context account region _extra < <(python -m cdk.target); \
+	dest=$$(python -m cdk.target --destination) || exit 1; \
+	account=$${dest#aws://}; \
+	account=$${account%%/*}; \
+	region=$${dest##*/}; \
 	if version=$$(aws ssm get-parameter --region "$$region" --name /cdk-bootstrap/hnb659fds/version --query Parameter.Value --output text 2>/dev/null); then \
 		echo "CDK toolkit $$version is present in $$account $$region"; \
 	else \
 		echo "No CDK toolkit in $$account $$region. Bootstrapping."; \
-		cdk bootstrap aws://$$account/$$region; \
+		cdk bootstrap "$$dest"; \
 	fi
 
 bootstrap: ## Create or update the CDK toolkit for this account and region
 	@set -e; \
-	read _context account region _extra < <(python -m cdk.target); \
-	cdk bootstrap aws://$$account/$$region
+	dest=$$(python -m cdk.target --destination) || exit 1; \
+	cdk bootstrap "$$dest"
 
 diff: toolkit ## Diff the CDK stacks against the account for this context
 	@cdk diff
