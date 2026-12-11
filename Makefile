@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-.PHONY: help synth diff deploy-books deploy test lint prod
+.PHONY: help synth toolkit bootstrap diff deploy-books deploy test lint prod
 help: ## Display this help screen
 	@echo "Available commands:"
 	@awk 'BEGIN {FS = ":.*?## "}; /^[a-zA-Z_-]+:.*?## / {printf "  \033[32m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -11,16 +11,30 @@ help: ## Display this help screen
 synth: ## Synth the CDK stacks for this context
 	@cdk synth
 
-diff: ## Diff the CDK stacks against the account for this context
-	@python -m cdk.target
+# diff and deploy depend on toolkit, so a missing CDK bootstrap is created
+# before CloudFormation is asked to change the account.
+toolkit: ## Bootstrap this account when the CDK toolkit is absent
+	@set -e; \
+	read _context account region _extra < <(python -m cdk.target); \
+	if version=$$(aws ssm get-parameter --region "$$region" --name /cdk-bootstrap/hnb659fds/version --query Parameter.Value --output text 2>/dev/null); then \
+		echo "CDK toolkit $$version is present in $$account $$region"; \
+	else \
+		echo "No CDK toolkit in $$account $$region. Bootstrapping."; \
+		cdk bootstrap aws://$$account/$$region; \
+	fi
+
+bootstrap: ## Create or update the CDK toolkit for this account and region
+	@set -e; \
+	read _context account region _extra < <(python -m cdk.target); \
+	cdk bootstrap aws://$$account/$$region
+
+diff: toolkit ## Diff the CDK stacks against the account for this context
 	@cdk diff
 
-deploy-books: ## Deploy the book archive bucket for this context
-	@python -m cdk.target
+deploy-books: toolkit ## Deploy the book archive bucket for this context
 	@cdk deploy AutoBeanBookArchive --require-approval broadening
 
-deploy: ## Deploy every CDK stack for this context
-	@python -m cdk.target
+deploy: toolkit ## Deploy every CDK stack for this context
 	@cdk deploy --all --require-approval broadening
 
 test: ## Run tests

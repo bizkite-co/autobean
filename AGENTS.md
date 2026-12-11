@@ -14,7 +14,7 @@ uv sync --extra dev    # installs all deps including dev (CDK, pytest)
 - **Python**: >=3.12. No lockfile yet; `uv sync` resolves on the fly.
 - **Env**: `.env` and `uat.env`/`prod.env` are gitignored. Never commit secrets.
 - **Tooling**: `mise` manages Python/uv versions; `direnv` loads `.envrc` (auto-selects env + AWS profile by branch via `uat.env`/`prod.env`).
-- **AWS profiles**: `autobean-uat-agent` (static keys, UAT subaccount 143544032553).
+- **AWS profiles**: `autobean-uat-agent` for sandbox account `143544032553`. `autobean-prod-agent` for production account `227046208770`.
 
 ## Commands
 
@@ -22,7 +22,8 @@ uv sync --extra dev    # installs all deps including dev (CDK, pytest)
 |---|---|
 | Run tests | `make test` or `pytest` |
 | Type-check | `make lint` or `mypy src/ tests/` |
-| CDK synth | `make synth` or `cdk synth` |
+| CDK synth | `make synth` |
+| CDK diff or deploy | `make diff`, `make deploy-books`, `make deploy` |
 | Single test | `pytest tests/test_foo.py::test_bar -v` |
 | Validate beancount | `bean-check ledger/main.beancount` |
 | CLI — Plaid sync | `abean plaid` |
@@ -56,9 +57,16 @@ Phase 0-3 (tooling, domain models, Plaid sync, CSV import) is complete. Phase 4 
 
 **Guardrail — Core API Separation**: Neither the CLI (`src/cli/`) nor the TUI (`src/cli/tui.py`) may hold business or domain logic. All workflow orchestration, state transitions, ledger mutations, reports, and sync operations must live in core API services (e.g. `src/invoice/service.py`, `src/orchestrator/`) behind Protocols. Both the Click CLI and Textual TUI are strictly thin presentation layers invoking those shared APIs.
 
+## Checkouts
+
+The root checkout is branch `uat`: sandbox account `143544032553`. `.gwt/main` is branch `main`: production account `227046208770`. Development and tests happen on `uat`. Production commands run in `.gwt/main`.
+
+A file that is only modified in one checkout is not in the other. `git merge` moves commits, not uncommitted edits. Tell the user to run a command in `.gwt/main` only when that command is in the commit `main` is on, and name the commit. Do not add a third AWS account for this split.
+
 ## CDK
 
-- `cdk.json` sets `"app": "python3 app.py"`.
+- `cdk.json` sets `"app": "uv run --extra dev python app.py"`.
+- `make diff`, `make deploy-books`, and `make deploy` create the CDK toolkit when this account and region do not have one. `make bootstrap` updates the toolkit even when it already exists.
 - Lambda code is bundled from `src/` as-is (no build step).
 - Lambda handler pattern: `src.<module>.handler.handler`.
 - CDK outputs (`cdk.out/`) are gitignored.
