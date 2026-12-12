@@ -163,10 +163,15 @@ def test_tui_uploads_the_open_book(tmp_path: Path, monkeypatch) -> None:
     assert seen["clients"] == tmp_path
 
 
-def test_sync_command_requires_a_bucket(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
+def test_sync_command_uses_the_context_bucket(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("AUTOBEAN_CONTEXT", "production")
     monkeypatch.setenv("AUTOBEAN_HOME", str(tmp_path))
     monkeypatch.delenv("AUTOBEAN_S3_BUCKET", raising=False)
-    result = CliRunner().invoke(cli, ["sync"])
-    assert result.exit_code == 1
-    assert "AUTOBEAN_S3_BUCKET" in result.output
+    result = CliRunner().invoke(cli, ["sync", "--dry-run"])
+    assert result.exit_code == 0
+    assert "autobean-prod-books" in result.output
+
+    monkeypatch.setenv("AUTOBEAN_CONTEXT", "sandbox")
+    sandbox = CliRunner().invoke(cli, ["sync", "--dry-run"])
+    assert sandbox.exit_code == 0
+    assert "autobean-uat-books" in sandbox.output

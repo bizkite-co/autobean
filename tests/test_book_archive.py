@@ -18,7 +18,7 @@ def test_book_archive_is_a_private_versioned_bucket() -> None:
     template.has_resource_properties(
         "AWS::S3::Bucket",
         {
-            "BucketName": "autobean-books-227046208770",
+            "BucketName": "autobean-prod-books",
             "VersioningConfiguration": {"Status": "Enabled"},
             "PublicAccessBlockConfiguration": {
                 "BlockPublicAcls": True,

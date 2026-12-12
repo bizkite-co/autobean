@@ -11,7 +11,12 @@ from src.cli.console import console
 
 
 @click.command("sync")
-@click.option("--bucket", default=None, envvar="AUTOBEAN_S3_BUCKET", help="S3 bucket. Defaults to AUTOBEAN_S3_BUCKET.")
+@click.option(
+    "--bucket",
+    default=None,
+    envvar="AUTOBEAN_S3_BUCKET",
+    help="S3 bucket. Defaults to autobean-prod-books or autobean-uat-books.",
+)
 @click.option("--dry-run", is_flag=True, help="Show what would upload. Do not call S3.")
 @click.option(
     "--delete",

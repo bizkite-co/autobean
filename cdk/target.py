@@ -12,13 +12,10 @@ import sys
 
 from aws_cdk import Environment
 
-from src.books import autobean_context
+from src.books import AWS_ACCOUNTS, autobean_context
 
 REGION = "us-east-1"
-ACCOUNTS = {
-    "production": "227046208770",
-    "sandbox": "143544032553",
-}
+ACCOUNTS = AWS_ACCOUNTS
 
 
 def deployment_environment() -> Environment:

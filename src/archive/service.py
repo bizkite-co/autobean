@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from src.activity import record
 from src.archive.books import SyncReport, sync_books
-from src.books import autobean_home, ensure_book_environment
+from src.books import autobean_home, book_bucket_name, ensure_book_environment
 from src.invoice.client_store import default_clients_dir
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ def sync_current_books(
     the book home.
     """
     home = ensure_book_environment()
-    name = (bucket or os.environ.get("AUTOBEAN_S3_BUCKET", "")).strip()
+    name = (bucket or os.environ.get("AUTOBEAN_S3_BUCKET", "")).strip() or book_bucket_name()
     clients = clients_root or default_clients_dir()
     sources = (
         ("ledger", home / "ledger"),

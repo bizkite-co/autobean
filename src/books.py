@@ -11,6 +11,15 @@ UAT_HOME = Path.home() / ".local" / "share" / "abean-uat"
 _PRODUCTION = {"production", "prod"}
 _SANDBOX = {"sandbox", "uat"}
 
+AWS_ACCOUNTS = {
+    "production": "227046208770",
+    "sandbox": "143544032553",
+}
+BOOK_BUCKETS = {
+    "production": "autobean-prod-books",
+    "sandbox": "autobean-uat-books",
+}
+
 
 def autobean_context() -> str:
     """``production`` or ``sandbox`` when ``AUTOBEAN_CONTEXT`` is set.
@@ -74,6 +83,19 @@ def book_environment() -> str:
 def book_label() -> str:
     """``PRODUCTION`` or ``SANDBOX``, for the shell and the TUI."""
     return "PRODUCTION" if book_environment() == "production" else "SANDBOX"
+
+
+def book_bucket_name(account_id: str | None = None) -> str:
+    """S3 bucket for this book. ``AUTOBEAN_S3_BUCKET`` can override it at upload time.
+
+    The name follows the account: ``autobean-prod-books`` or ``autobean-uat-books``.
+    """
+    if account_id:
+        for context, account in AWS_ACCOUNTS.items():
+            if account == account_id:
+                return BOOK_BUCKETS[context]
+        raise RuntimeError(f"No book bucket is defined for account {account_id}.")
+    return BOOK_BUCKETS[autobean_context() or book_environment()]
 
 
 def ensure_book_environment() -> Path:
