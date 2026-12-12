@@ -11,7 +11,7 @@ from rich.console import Console
 
 from src.browse.highlight import preview_plain
 from src.cli.tui import PREVIEW_SEEK_LINES, AutobeanApp, nvim_argv
-from src.invoice.client_store import TomlClientDirectory
+from tests.example_client import write_example_client
 from src.invoice.preview import invoice_preview_text
 from src.invoice.registry import InvoiceRegistryEntry, write_registry
 from src.invoice.service import DefaultInvoiceManager
@@ -27,8 +27,7 @@ def _client(tmp_path: Path, invoice_toml: str, invoice_id: str, filename: str) -
     client_dir = tmp_path / "acme"
     pending = client_dir / "invoices" / "pending"
     pending.mkdir(parents=True)
-    config = TomlClientDirectory().path_for("acme").read_text(encoding="utf-8")
-    (client_dir / "config.toml").write_text(config.replace("acme", "acme"), encoding="utf-8")
+    write_example_client(tmp_path)
     (pending / filename).write_text(invoice_toml, encoding="utf-8")
     write_registry(
         client_dir / "invoices" / "invoices.usv",

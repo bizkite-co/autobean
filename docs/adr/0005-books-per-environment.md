@@ -33,7 +33,7 @@ Inside this repo, `.envrc` selects the book from the branch. `main` sets `AUTOBE
 
 `ab` reads and writes the ledger, `config/accounts.json`, and Plaid cursors under `AUTOBEAN_HOME`. Client invoice files stay in the git checkout. `ledger/intuit/` stayed in the checkout.
 
-The production Chase item is already in `config/accounts.json`: the checking account and the savings account. That file moves to `~/.local/share/abean`. The bank is not connected again.
+The production bank item is already in `config/accounts.json`. That file moves to `~/.local/share/abean`. The bank is not connected again.
 
 These files are sandbox downloads and do not move into the production book:
 
@@ -43,9 +43,9 @@ These files are sandbox downloads and do not move into the production book:
 - `.autobean/cursors/access-sandbox-*`
 - `.autobean/dedup/access-sandbox-*`
 
-`ledger/2026/12/10/plaid.beancount` is the production Chase download, including the Acme deposit. It moves to the production book, with `ledger/invoices.beancount` and the production cursor `.autobean/cursors/access-production-*`. `ledger/intuit/` and the client invoice files stay in the checkout.
+`ledger/2026/12/10/plaid.beancount` is the production bank download. It moves to the production book, with `ledger/invoices.beancount` and the production cursor `.autobean/cursors/access-production-*`. `ledger/intuit/` stays out of git. Client invoice files stay on the machine, in the book home, and out of the public repo.
 
-On 2026-12-10 the Chase account file, the 2026-12-10 Plaid journal, the production cursor, and `ledger/invoices.beancount` were moved into `~/.local/share/abean`. The three sandbox Plaid journals and the sandbox cursors were moved into `~/.local/share/abean-uat`. Each directory has an `environment` file. `ab plaid` refuses to write when `PLAID_ENVIRONMENT` does not match that file. `ab` reads the ledger and the account file from `AUTOBEAN_HOME`. Client invoice files remain in the git checkout.
+On 2026-12-10 the bank account file, the 2026-12-10 Plaid journal, the production cursor, and `ledger/invoices.beancount` were moved into `~/.local/share/abean`. The three sandbox Plaid journals and the sandbox cursors were moved into `~/.local/share/abean-uat`. Each directory has an `environment` file. `ab plaid` refuses to write when `PLAID_ENVIRONMENT` does not match that file. `ab` reads the ledger and the account file from `AUTOBEAN_HOME`. Client invoice files are not part of the published program.
 
 ## Consequences
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from src.browse.highlight import preview_plain
 from src.cli.tui import AutobeanApp
-from src.invoice.client_store import TomlClientDirectory
+from tests.example_client import write_example_client
 from src.invoice.registry import InvoiceRegistryEntry, write_registry
 from src.invoice.service import DefaultInvoiceManager
 from src.models.transaction import Transaction
@@ -22,8 +22,7 @@ def _company(tmp_path: Path) -> None:
     client_dir = tmp_path / "acme"
     pending = client_dir / "invoices" / "pending"
     pending.mkdir(parents=True)
-    config = TomlClientDirectory().path_for("acme").read_text(encoding="utf-8")
-    (client_dir / "config.toml").write_text(config.replace("acme", "acme"), encoding="utf-8")
+    write_example_client(tmp_path)
     (pending / "a-bill.toml").write_text(
         "\n".join(
             [
@@ -115,8 +114,7 @@ def test_pdf_in_the_paid_station_previews_without_crashing(tmp_path: Path) -> No
     client_dir = tmp_path / "acme"
     paid = client_dir / "invoices" / "paid" / "2026"
     paid.mkdir(parents=True)
-    config = TomlClientDirectory().path_for("acme").read_text(encoding="utf-8")
-    (client_dir / "config.toml").write_text(config.replace("acme", "acme"), encoding="utf-8")
+    write_example_client(tmp_path)
     (paid / "1061.toml").write_text(
         "\n".join(
             [

@@ -44,7 +44,8 @@ Lint and formatter not yet configured.
 | `src/fetcher/` | Plaid sync Lambda + Beancount journal adapter |
 | `src/invoice/` | Invoice PDF generation + SES delivery Lambda |
 | `src/importers/` | Bank CSV→Beancount importers (Chase, Amex) |
-| `ledger/` | Beancount journal files (`main.beancount` is tracked; `*.beancount` gitignored) |
+| `ledger/` | Beancount journal files (`main.beancount` is the tracked skeleton chart; other journals and `ledger/invoice_activity.log` stay off git) |
+| `clients/` | Schemas only in git. A company's `clients/<slug>/` tree stays on the machine and in the book home |
 | `inbox/` | Drop CSV files here for `abean run` to auto-import and remove |
 | `templates/` | Jinja2 HTML/CSS for invoice PDFs |
 | `app.py` | CDK app entrypoint (synths both stacks) |
@@ -72,6 +73,10 @@ A file that is only modified in one checkout is not in the other. `git merge` mo
 - Lambda code is bundled from `src/` as-is (no build step).
 - Lambda handler pattern: `src.<module>.handler.handler`.
 - CDK outputs (`cdk.out/`) are gitignored.
+
+## Public repo
+
+Git and PyPI publish the program. They do not publish a company's books. Client invoice files, the invoice activity log, bank questionnaires, and invoice PDFs stay out of git. `clients/*.schema.json` and `ledger/main.beancount` are templates. The book home (`~/.local/share/abean` or `~/.local/share/abean-uat`) is the backup source for `ab sync`.
 
 ## Beancount
 

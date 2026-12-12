@@ -134,16 +134,10 @@ def test_send_test_with_stripe_option() -> None:
 
 
 def test_cli_add_work_commands(tmp_path: Path) -> None:
-    from pathlib import Path
-    from src.invoice.client_store import TomlClientDirectory
     from src.invoice.service import DefaultInvoiceManager
+    from tests.example_client import write_example_client
 
-    client_dir = tmp_path / "acme"
-    client_dir.mkdir(parents=True)
-    (client_dir / "config.toml").write_text(
-        TomlClientDirectory().path_for("acme").read_text(encoding="utf-8").replace("acme", "acme"),
-        encoding="utf-8",
-    )
+    write_example_client(tmp_path)
 
     runner = CliRunner()
     with patch("src.cli.invoices.DefaultInvoiceManager", return_value=DefaultInvoiceManager(clients_root=tmp_path)), \
