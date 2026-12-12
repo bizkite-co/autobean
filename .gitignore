@@ -47,6 +47,13 @@ Thumbs.db
 ledger/*.beancount
 !ledger/main.beancount
 
+# Company books stay on this machine. The public repo is the program.
+clients/acme/
+acme-invoice.pdf
+ledger/invoice_activity.log
+docs/plaid-security-questionnaire.md
+docs/Invoice-*.pdf
+
 .task-agent/tasks/
 tmp/*
 .gwt

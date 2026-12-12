@@ -4,7 +4,6 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from src.invoice.client_store import TomlClientDirectory
 from src.invoice.clients import (
     AddedWorkItem,
     Agreement,
@@ -24,27 +23,20 @@ from src.invoice.clients import (
 )
 from src.invoice.models import Invoice
 
-REGULAR = (
-    "Weekly end-to-end tests suite execution.",
-    "Automate Daily DB backups.",
-    "Automate UAT EC2 Promotion as a deployment.",
-    "Automate detailed daily tests.",
-    "Linux OS upgrade from sunsetted version to LTS.",
-    "Regular system maintenance.",
-    "Uptime monitoring.",
-    "System anomaly detection monitoring.",
-)
-USER_SUPPORT = "User maintenance support."
-CAMPAIGN_PREP = "Prep site readiness plan for upcoming marketing campaign."
+from tests.example_client import example_record
+
+REGULAR = ("Weekly checks.",)
+USER_SUPPORT = "Included support."
+CAMPAIGN_PREP = "Extra project work."
 
 
-def acme() -> tuple[ClientCompany, Agreement, list[AddedWorkItem]]:
-    record = TomlClientDirectory().load("acme")
+def example_parties() -> tuple[ClientCompany, Agreement, list[AddedWorkItem]]:
+    record = example_record()
     return record.company, record.agreement, record.added
 
 
 def test_client_email_opening_is_copied_onto_the_invoice() -> None:
-    company, agreement, added = acme()
+    company, agreement, added = example_parties()
     assert company.email_opening.startswith("Please confirm that you received this invoice.")
     invoice = draft_retainer_invoice(
         company,
@@ -57,8 +49,8 @@ def test_client_email_opening_is_copied_onto_the_invoice() -> None:
     assert invoice.opening == company.email_opening
 
 
-def test_acme_agreement_and_recipients() -> None:
-    company, agreement, added = acme()
+def test_example_agreement_and_recipients() -> None:
+    company, agreement, added = example_parties()
     recipients = mail_recipients(company)
 
     assert agreement.cadence == BillingCadence.monthly
@@ -70,23 +62,11 @@ def test_acme_agreement_and_recipients() -> None:
     assert recipients.to == ["billing@example.com"]
     assert recipients.cc == ["ap@example.com"]
     assert company.cocli_domain == "example.com"
-
-    # Verify added work items if present in archived invoice (paid/ or sent/)
-    archive_path = TomlClientDirectory().root / "acme" / "invoices" / "paid" / "2026" / "1062.toml"
-    if not archive_path.is_file():
-        archive_path = TomlClientDirectory().root / "acme" / "invoices" / "sent" / "2026" / "1062.toml"
-    if archive_path.is_file():
-        import tomllib
-
-        archived_data = tomllib.loads(archive_path.read_text(encoding="utf-8"))
-        archived_titles = [item["title"] for item in archived_data.get("added", [])]
-        assert USER_SUPPORT in archived_titles
-        assert CAMPAIGN_PREP in archived_titles
     assert isinstance(added, list)
 
 
 def test_unclassified_added_work_is_not_billed() -> None:
-    company, agreement, _ = acme()
+    company, agreement, _ = example_parties()
     unclassified = [AddedWorkItem(id="work-1", title="Some unclassified work", disposition=None)]
     with pytest.raises(ValueError, match="classify added work"):
         draft_retainer_invoice(
@@ -100,7 +80,7 @@ def test_unclassified_added_work_is_not_billed() -> None:
 
 
 def test_retainer_absorbs_one_add_and_bills_the_other() -> None:
-    company, agreement, _ = acme()
+    company, agreement, _ = example_parties()
     added = [
         AddedWorkItem(id="user-support", title=USER_SUPPORT, disposition=WorkDisposition.retainer),
         AddedWorkItem(id="campaign-prep", title=CAMPAIGN_PREP, disposition=WorkDisposition.additional, hours=Decimal("2")),
@@ -119,7 +99,7 @@ def test_retainer_absorbs_one_add_and_bills_the_other() -> None:
     assert invoice.line_items[0].unit_price == Decimal("2000")
     assert invoice.line_items[0].product == "Retainer"
     assert USER_SUPPORT in invoice.line_items[0].description
-    assert "Weekly end-to-end tests suite execution." in invoice.line_items[0].description
+    assert "Weekly checks." in invoice.line_items[0].description
     assert CAMPAIGN_PREP not in invoice.line_items[0].description
     assert invoice.line_items[1].quantity == Decimal("2")
     assert invoice.line_items[1].unit_price == Decimal("150")
@@ -129,7 +109,7 @@ def test_retainer_absorbs_one_add_and_bills_the_other() -> None:
 
 
 def test_retainer_hours_are_listed_against_the_included_hours() -> None:
-    company, agreement, _ = acme()
+    company, agreement, _ = example_parties()
     added = [
         AddedWorkItem(
             id="certs",
@@ -169,7 +149,7 @@ def test_retainer_hours_are_listed_against_the_included_hours() -> None:
 
 
 def test_additional_description_is_the_invoice_detail() -> None:
-    company, agreement, _ = acme()
+    company, agreement, _ = example_parties()
     detail = "This outage is why the later hardening is on this invoice."
     added = [
         AddedWorkItem(
@@ -194,7 +174,7 @@ def test_additional_description_is_the_invoice_detail() -> None:
 
 
 def test_discount_bills_recorded_hours_at_half_the_additional_rate() -> None:
-    company, agreement, _ = acme()
+    company, agreement, _ = example_parties()
     added = [
         AddedWorkItem(
             id="cutover",
@@ -222,7 +202,7 @@ def test_discount_bills_recorded_hours_at_half_the_additional_rate() -> None:
 
 
 def test_discount_work_needs_hours() -> None:
-    company, agreement, _ = acme()
+    company, agreement, _ = example_parties()
     added = [
         AddedWorkItem(id="cutover", title="Production cutover", disposition=WorkDisposition.discount),
     ]
@@ -238,7 +218,7 @@ def test_discount_work_needs_hours() -> None:
 
 
 def test_additional_work_needs_hours() -> None:
-    company, agreement, _ = acme()
+    company, agreement, _ = example_parties()
     added = [
         AddedWorkItem(id="user-support", title=USER_SUPPORT, disposition=WorkDisposition.retainer),
         AddedWorkItem(id="campaign-prep", title=CAMPAIGN_PREP, disposition=WorkDisposition.additional),
@@ -269,7 +249,7 @@ def test_regular_work_must_belong_to_an_included_service() -> None:
 
 
 def test_directories_are_protocols() -> None:
-    company, agreement, _added = acme()
+    company, agreement, _added = example_parties()
 
     class Directory:
         def get_company(self, company_id: str) -> ClientCompany:
@@ -287,26 +267,23 @@ def test_directories_are_protocols() -> None:
 
 
 def test_ups_stays_off_the_invoice_until_tax_is_known() -> None:
-    record = TomlClientDirectory().load("acme")
-    record = record.model_copy(update={"added": []})
-    if not record.reimbursements:
-        record = record.model_copy(
-            update={
-                "reimbursements": [
-                    Reimbursement(
-                        id="cyberpower-cp1500pfclcd",
-                        title="CyberPower CP1500PFCLCD PFC Sinewave UPS",
-                        description="Power reliability for Acme Raspberry PI 5 scraper-worker and loaned NUC13 scraper-worker and scheduler.",
-                        amount=Decimal("239.95"),
-                        tax=Decimal("18.60"),
-                        tax_estimated=True,
-                        shipping=Decimal("0.00"),
-                        vendor="Amazon",
-                        url="https://www.amazon.com/dp/B00429N19W",
-                    )
-                ]
-            }
-        )
+    record = example_record().model_copy(
+        update={
+            "reimbursements": [
+                Reimbursement(
+                    id="battery-backup",
+                    title="Battery backup",
+                    description="Replacement battery backup for the office host.",
+                    amount=Decimal("239.95"),
+                    tax=Decimal("18.60"),
+                    tax_estimated=True,
+                    shipping=Decimal("0.00"),
+                    vendor="Example Supply",
+                    url="https://example.com/battery-backup",
+                )
+            ]
+        }
+    )
 
     def draft(source: ClientRecord) -> Invoice:
         return draft_client_invoice(
@@ -318,11 +295,11 @@ def test_ups_stays_off_the_invoice_until_tax_is_known() -> None:
 
     invoice = draft(record)
     ups = invoice.line_items[-1]
-    assert ups.product == "CyberPower CP1500PFCLCD PFC Sinewave UPS"
+    assert ups.product == "Battery backup"
     assert ups.total == Decimal("258.55")
     assert "estimated tax $18.60" in ups.description
     assert "Shipping $0.00" in ups.description
-    assert "https://www.amazon.com/dp/B00429N19W" in ups.description
+    assert "https://example.com/battery-backup" in ups.description
 
     without_tax = record.model_copy(
         update={"reimbursements": [record.reimbursements[0].model_copy(update={"tax": None})]}
@@ -330,6 +307,6 @@ def test_ups_stays_off_the_invoice_until_tax_is_known() -> None:
     with pytest.raises(ValueError, match="needs tax"):
         draft(without_tax)
 
-    sent = mark_reimbursements_billed(record, {"cyberpower-cp1500pfclcd"})
+    sent = mark_reimbursements_billed(record, {"battery-backup"})
     again = draft(sent)
     assert [item.product for item in again.line_items] == ["Retainer"]

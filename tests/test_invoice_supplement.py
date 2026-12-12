@@ -14,17 +14,64 @@ from src.invoice.supplement import (
 )
 
 
-def test_pending_acme_supplement_links_all_invoice_lines() -> None:
-    invoice_path = (
-        Path(__file__).parents[1]
-        / "clients/acme/invoices/sent/2026/1064/1064.toml"
+def test_linked_supplement_matches_invoice_lines(tmp_path: Path) -> None:
+    invoice_path = tmp_path / "2001.toml"
+    invoice_path.write_text(
+        "\n".join(
+            [
+                "[invoice]",
+                'id = "2001"',
+                'supplement_file = "2001-supplement.toml"',
+                "",
+                "[[added]]",
+                'id = "host-cutover"',
+                'title = "Host cutover"',
+                'hours = "2"',
+                "",
+                "[[added]]",
+                'id = "review"',
+                'title = "Review"',
+                'hours = "1"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "2001-supplement.toml").write_text(
+        "\n".join(
+            [
+                "schema_version = 1",
+                'invoice_id = "2001"',
+                'invoice_file = "2001.toml"',
+                "prepared_on = 2026-12-08",
+                'overall_hours_basis = "retrospective_estimate"',
+                'hours_statement = "Hours are estimates."',
+                'methodology = "Reconstructed from work records."',
+                "",
+                "[[line_items]]",
+                'line_item_id = "host-cutover"',
+                'hours_billed = "2"',
+                'hours_basis = "retrospective_estimate"',
+                'confidence = "low"',
+                'justification = "Example rationale."',
+                "",
+                "[[line_items]]",
+                'line_item_id = "review"',
+                'hours_billed = "1"',
+                'hours_basis = "retrospective_estimate"',
+                'confidence = "low"',
+                'justification = "Example rationale."',
+                "",
+            ]
+        ),
+        encoding="utf-8",
     )
 
     supplement = load_linked_invoice_supplement(invoice_path)
 
-    assert supplement.invoice_id == "1064"
-    assert len(supplement.line_items) == 18
-    assert supplement.total_hours == Decimal("103")
+    assert supplement.invoice_id == "2001"
+    assert len(supplement.line_items) == 2
+    assert supplement.total_hours == Decimal("3")
 
 
 @pytest.mark.parametrize("line_id", ["Upper", "two words", "double--dash", "punctuation!", "café"])

@@ -1,7 +1,7 @@
 """Client companies, contacts, and service agreements.
 
 cocli owns the CRM records. A company here keeps a domain, and a contact keeps
-a person slug, so the same Acme can be joined later without a database.
+a person slug, so the same company can be joined later without a database.
 """
 
 from __future__ import annotations

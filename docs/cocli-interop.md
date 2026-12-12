@@ -6,7 +6,7 @@ cocli already decided the vocabulary in [ADR-014](file:///home/mstouffer/repos/c
 
 ## Shared key
 
-`clients/<slug>/` is the same company as cocli `companies/<slug>/`. Acme is `acme` in both places.
+`clients/<slug>/` is the same company as cocli `companies/<slug>/`. A company slug is the same string in both places.
 
 `company.cocli_domain` is the domain cocli uses for that company, such as `example.com`. It is a pointer, not a second identifier. The slug is the identifier.
 
@@ -31,7 +31,7 @@ An invoice contact is a schema.org [ContactPoint](https://schema.org/ContactPoin
 
 `invoice_route` is Autobean's own field. `to`, `cc`, `bcc`, and `none` say where the address goes on the invoice email. cocli has no equivalent. Keep it.
 
-`role` collides with cocli. In cocli, `Person.role` is schema.org `jobTitle` (`Operations lead`). A department such as IT is `Person.department`, not a role. The Acme descriptor currently sets `role = "Accounts Payable"` on `billing@example.com`. That string is neither a job title nor the mailbox. The mailbox is the group address `billing@example.com`. "Accounts Payable" was only a label for it.
+`role` collides with cocli. In cocli, `Person.role` is schema.org `jobTitle` (`Operations lead`). A department such as IT is `Person.department`, not a role. A billing descriptor must not set `role = "Accounts Payable"` on a group mailbox. That string is neither a job title nor the mailbox. The mailbox is the group address, such as `billing@example.com`. "Accounts Payable" is only a label for it.
 
 Handle the collision by giving each word one meaning:
 
@@ -44,25 +44,23 @@ Handle the collision by giving each word one meaning:
 | `email` | The address to send | One address per row. |
 | `invoice_route` | Where it goes on the email | Every row. |
 
-A group mailbox has `contact_type = "billing"`, a display name, and an email. It has no job title and no person slug. The Acme payables row should become:
+A group mailbox has `contact_type = "billing"`, a display name, and an email. It has no job title and no person slug:
 
 ```toml
 [[company.contacts]]
-id = "vendor-payables"
+id = "billing"
 email = "billing@example.com"
-name = "Vendor Payables"
+name = "Billing"
 contact_type = "billing"
 invoice_route = "to"
 ```
 
-The current file still has `role = "Accounts Payable"`. Clear that when `contact_type` exists. Leave the live file alone until that schema change.
-
-Acme addresses use either `.net` or `.com`. Record a second address only after that exact mailbox has been seen. `billing@example.com` is not confirmed, so it is not an alias yet. cocli stores a seen alias on the person as `alternate_emails`. A mailbox alias, once seen, is a second contact row with `invoice_route = "none"`, not a second To line.
+Clear `role` when `contact_type` exists. Record a second address only after that exact mailbox has been seen. cocli stores a seen alias on the person as `alternate_emails`. A mailbox alias, once seen, is a second contact row with `invoice_route = "none"`, not a second To line.
 
 ## People who answer a group mailbox
 
-A colleague (`person@example.com`) often answers `billing@example.com`. She is a person. The group address is not her address, and she is not the recipient list. The other members of that group are unknown.
+A person who answers a group mailbox is a separate contact. The group address is not that person's address, and that person is not the recipient list.
 
-When cocli has her as a person, a later contact row can point at that slug with `invoice_route = "none"`. That records who answers without putting her on the invoice. Her job title, if known, goes in `role` and matches cocli. Do not invent the slug or the title here. She is not in the cocli tree under that address yet.
+When cocli has that person, a later contact row can point at that slug with `invoice_route = "none"`. That records who answers without putting them on the invoice. A job title, when cocli already has one, goes in `role`. Do not invent the slug or the title.
 
-Do not attach her email to the payables row. One row is one address, either a mailbox or a person.
+Do not attach a person's email to the payables row. One row is one address, either a mailbox or a person.

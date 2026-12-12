@@ -7,6 +7,7 @@ from click.testing import CliRunner
 
 from src.cli.invoices import invoice
 from src.cli.tui import AutobeanApp
+from tests.example_client import patch_clients_root, write_example_client
 from src.invoice.client_store import TomlClientDirectory
 from src.invoice.clients import AddedWorkItem, WorkDisposition, add_added_work
 from src.invoice.registry import (
@@ -95,8 +96,7 @@ def test_registry_amount_follows_the_invoice_file(tmp_path: Path) -> None:
     invoices = client_dir / "invoices"
     sent = invoices / "sent" / "2026"
     sent.mkdir(parents=True)
-    config = TomlClientDirectory().path_for("acme").read_text(encoding="utf-8")
-    (client_dir / "config.toml").write_text(config.replace("acme", "acme"), encoding="utf-8")
+    write_example_client(tmp_path)
     (sent / "2001.toml").write_text(
         "\n".join(
             [
@@ -136,29 +136,56 @@ def test_registry_amount_follows_the_invoice_file(tmp_path: Path) -> None:
     assert read_registry(invoices / "invoices.usv")[0].amount == Decimal("2300.00")
 
 
-def test_acme_invoices_registry() -> None:
-    entries = get_client_invoices("acme")
-    assert len(entries) >= 2
-    ids = [e.invoice_id for e in entries]
-    assert "1061" in ids
-    assert "1062" in ids
-    e1061 = next(e for e in entries if e.invoice_id == "1061")
-    assert e1061.status == "paid"
-    assert "paid/2026/1061/1061.toml" in e1061.file_path
+def test_registry_reads_a_paid_invoice(tmp_path: Path) -> None:
+    write_example_client(tmp_path)
+    paid = tmp_path / "acme" / "invoices" / "paid" / "2026" / "1001"
+    paid.mkdir(parents=True)
+    (paid / "1001.toml").write_text(
+        "\n".join(
+            [
+                "[invoice]",
+                'id = "1001"',
+                "date = 2026-10-31",
+                "due_date = 2026-11-30",
+                'period = "2026-10"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    write_registry(
+        tmp_path / "acme" / "invoices" / "invoices.usv",
+        [
+            InvoiceRegistryEntry(
+                invoice_id="1001",
+                period="2026-10",
+                issue_date=date(2026, 10, 31),
+                due_date=date(2026, 11, 30),
+                amount=Decimal("2000.00"),
+                status="paid",
+                file_path="paid/2026/1001/1001.toml",
+            )
+        ],
+    )
+
+    entries = get_client_invoices("acme", tmp_path)
+    assert [entry.invoice_id for entry in entries] == ["1001"]
+    assert entries[0].status == "paid"
+    assert entries[0].file_path == "paid/2026/1001/1001.toml"
 
 
-def test_get_next_invoice_id() -> None:
-    next_id = get_next_invoice_id()
-    assert int(next_id) >= 1063
+def test_get_next_invoice_id(tmp_path: Path) -> None:
+    write_example_client(tmp_path)
+    pending = tmp_path / "acme" / "invoices" / "pending"
+    pending.mkdir(parents=True)
+    (pending / "2026-10.toml").write_text('[invoice]\nid = "2001"\n', encoding="utf-8")
+    assert get_next_invoice_id(tmp_path) == "2002"
 
 
 def test_create_new_invoice_command(tmp_path: Path) -> None:
     client_dir = tmp_path / "acme"
     client_dir.mkdir(parents=True)
-    (client_dir / "config.toml").write_text(
-        TomlClientDirectory().path_for("acme").read_text(encoding="utf-8").replace("acme", "acme"),
-        encoding="utf-8",
-    )
+    write_example_client(tmp_path)
 
     path, entry = create_new_invoice(
         "acme",
@@ -183,10 +210,7 @@ def test_create_new_invoice_command(tmp_path: Path) -> None:
 def test_invoice_manager_transitions_and_pdf_archiving(tmp_path: Path) -> None:
     client_dir = tmp_path / "acme"
     client_dir.mkdir(parents=True)
-    (client_dir / "config.toml").write_text(
-        TomlClientDirectory().path_for("acme").read_text(encoding="utf-8").replace("acme", "acme"),
-        encoding="utf-8",
-    )
+    write_example_client(tmp_path)
 
     journal = tmp_path / "invoices.beancount"
     real_journal = Path("ledger/invoices.beancount")
@@ -254,14 +278,24 @@ def test_invoice_manager_transitions_and_pdf_archiving(tmp_path: Path) -> None:
     assert "Invoice 2001" not in real_after
 
 
-def test_cli_invoice_commands() -> None:
+def test_cli_invoice_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_example_client(tmp_path)
+    patch_clients_root(monkeypatch, tmp_path)
+    manager = DefaultInvoiceManager(clients_root=tmp_path)
+    manager.create_invoice(
+        "acme",
+        period="2026-10",
+        invoice_id="1001",
+        issue_date=date(2026, 10, 31),
+        due_date=date(2026, 11, 30),
+    )
+    manager.mark_sent("acme", "1001", pdf_bytes=b"%PDF-1.4 mock")
+
     runner = CliRunner()
     result = runner.invoke(invoice, ["list"])
     assert result.exit_code == 0
-    assert "1061" in result.output
-    assert "1062" in result.output
-    assert "paid" in result.output
-    assert "sent" in result.output or "pending" in result.output
+    assert "1001" in result.output
+    assert "sent" in result.output
 
 
 def test_tui_app_instantiation() -> None:
@@ -273,10 +307,7 @@ def test_tui_app_instantiation() -> None:
 def test_create_new_invoice_auto_advances_period_and_sets_service_period(tmp_path: Path) -> None:
     client_dir = tmp_path / "acme"
     client_dir.mkdir(parents=True)
-    (client_dir / "config.toml").write_text(
-        TomlClientDirectory().path_for("acme").read_text(encoding="utf-8").replace("acme", "acme"),
-        encoding="utf-8",
-    )
+    write_example_client(tmp_path)
 
     # First invoice: 2026-10
     create_new_invoice("acme", period="2026-10", clients_root=tmp_path)
@@ -298,10 +329,7 @@ def test_create_new_invoice_auto_advances_period_and_sets_service_period(tmp_pat
 def test_add_added_work_and_saving_to_pending(tmp_path: Path) -> None:
     client_dir = tmp_path / "acme"
     client_dir.mkdir(parents=True)
-    (client_dir / "config.toml").write_text(
-        TomlClientDirectory().path_for("acme").read_text(encoding="utf-8").replace("acme", "acme"),
-        encoding="utf-8",
-    )
+    write_example_client(tmp_path)
 
     create_new_invoice("acme", period="2026-11", clients_root=tmp_path)
     directory = TomlClientDirectory(tmp_path)
