@@ -214,7 +214,7 @@ class AutobeanCommandProvider(Provider):
             ("Show Help", app.action_help, "Show the command list and invoice config"),
             ("Filter Ledger Transactions", app.action_focus_filter, "Focus the filter input in the ledger"),
             ("Sync Plaid Bank Transactions", app.action_sync_plaid, "Fetch latest transactions from connected bank feeds"),
-            ("Sync Books to S3", app.action_sync_books, "Upload this book and the client files without leaving the TUI"),
+            ("Sync Books to S3", app.action_sync_books, "Upload the book home without leaving the TUI"),
             ("Show Activity Log", app.action_show_activity, "Show today's structured activity log"),
             ("Connect Bank Account (Plaid Link)", app.action_connect_bank, "Open browser to connect a bank account via Plaid Link"),
             ("Connect Sandbox Bank (Instant)", app.action_connect_sandbox, "Instantly generate and connect a test sandbox bank"),
@@ -945,7 +945,7 @@ class AutobeanApp(App[None]):
         profile = os.environ.get("AWS_PROFILE", "").strip() or "the default AWS credentials"
         self._status(f"Uploading this book to S3 with {profile}.")
         try:
-            report = sync_current_books(clients_root=self.clients_root)
+            report = sync_current_books()
         except Exception as exc:
             log_tui_error(self.repo, "book sync", exc)
             self._status(f"Book sync failed: {exc}")

@@ -133,20 +133,18 @@ def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
     (home / "properties").mkdir()
     (home / "properties" / "lot.txt").write_text("lot\n", encoding="utf-8")
     (home / "environment").write_text("production\n", encoding="utf-8")
+    (home / "clients" / "acme").mkdir(parents=True)
+    (home / "clients" / "acme" / "config.toml").write_text("id = 'acme'\n", encoding="utf-8")
     hidden_clients = tmp_path / ".gwt" / "main" / "clients" / "acme"
     hidden_clients.mkdir(parents=True)
-    (hidden_clients / "only-in-main.toml").write_text("code checkout\n", encoding="utf-8")
+    (hidden_clients / "only-in-worktree.toml").write_text("worktree\n", encoding="utf-8")
     (tmp_path / ".gwt" / "main" / "src").mkdir(parents=True)
     (tmp_path / ".gwt" / "main" / "src" / "app.py").write_text("print(1)\n", encoding="utf-8")
-    visible = tmp_path / "clients" / "acme"
-    visible.mkdir(parents=True)
-    (visible / "config.toml").write_text("id = 'acme'\n", encoding="utf-8")
+    checkout = tmp_path / "clients" / "acme"
+    checkout.mkdir(parents=True)
+    (checkout / "only-in-checkout.toml").write_text("checkout\n", encoding="utf-8")
     monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
     monkeypatch.setenv("AUTOBEAN_HOME", str(home))
-    monkeypatch.setattr(
-        "src.archive.service.default_clients_dir",
-        lambda: tmp_path / ".gwt" / "main" / "clients",
-    )
     result = CliRunner().invoke(cli, ["sync", "--bucket", "autobean-prod", "--dry-run"])
     assert result.exit_code == 0
     assert "ledger/main.beancount" in result.output
@@ -163,7 +161,8 @@ def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
     assert "access-production-other" not in result.output
     assert "download.zip" not in result.output
     assert "src/app.py" not in result.output
-    assert "only-in-main.toml" not in result.output
+    assert "only-in-worktree.toml" not in result.output
+    assert "only-in-checkout.toml" not in result.output
     assert not (home / ".autobean" / "s3-sync.json").exists()
 
 
@@ -173,10 +172,10 @@ class _EmptyLedger:
 
 
 def test_tui_uploads_the_open_book(tmp_path: Path, monkeypatch) -> None:
-    seen: dict[str, Path] = {}
+    seen: dict[str, bool] = {}
 
-    def _sync(*, clients_root: Path) -> SyncReport:
-        seen["clients"] = clients_root
+    def _sync() -> SyncReport:
+        seen["called"] = True
         return SyncReport("autobean-prod", ("ledger/main.beancount",), (), (), False)
 
     monkeypatch.setattr("src.cli.tui.sync_current_books", _sync)
@@ -194,7 +193,7 @@ def test_tui_uploads_the_open_book(tmp_path: Path, monkeypatch) -> None:
             assert "autobean-prod-agent" in status
 
     asyncio.run(run())
-    assert seen["clients"] == tmp_path
+    assert seen["called"] is True
 
 
 def test_sync_command_uses_the_context_bucket(tmp_path: Path, monkeypatch) -> None:

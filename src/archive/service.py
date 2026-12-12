@@ -1,10 +1,10 @@
 """Upload the current book. The CLI and the TUI both call this.
 
-Every directory in the book home is account data and is backed up. The
-ledger is one of those directories. Vendor accounts, and any later account
-collection, are sibling directories such as ``vendors/``. Client files are
-read from the visible checkout. ``.gwt`` is the main code checkout and stays
-hidden. ``sources/`` stays on this machine. Cursor and dedup files are stored
+The backup is the book home, ``~/.local/share/abean`` for production and
+``~/.local/share/abean-uat`` for sandbox. Every directory there is account
+data. Vendor accounts and later collections are sibling directories of the
+ledger. ``.gwt`` holds other git worktrees and stays hidden. The checkouts
+and ``sources/`` stay on this machine. Cursor and dedup files are stored
 under the Plaid item id because their local names are the bank access token.
 """
 
@@ -13,20 +13,19 @@ from __future__ import annotations
 import json
 import os
 import re
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.activity import record
 from src.archive.books import ACCOUNT_FILE, SKIP_NAMES, SKIP_SUFFIXES, SyncReport, sync_books
 from src.books import autobean_home, book_bucket_name, ensure_book_environment
-from src.invoice.client_store import default_clients_dir
 
 _ITEM_ID = re.compile(r"[A-Za-z0-9]{8,64}")
-# Client files have their own checkout directory. Source downloads can hold
-# credentials, so that directory is not a backup.
-_SKIPPED_BOOK_DIRECTORIES = frozenset({"clients", "sources"})
+# Source downloads can hold credentials, so that directory is not a backup.
+_SKIPPED_BOOK_DIRECTORIES = frozenset({"sources"})
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from src.archive.books import ObjectStore
 
 
@@ -44,18 +43,17 @@ def sync_current_books(
     bucket: str | None = None,
     dry_run: bool = False,
     delete: bool = False,
-    clients_root: Path | None = None,
     store: ObjectStore | None = None,
 ) -> SyncReport:
-    """Upload this book's data and the client files.
+    """Upload the account data in the book home.
 
     A new directory in the book home is included on the next sync. The
-    manifest is stored in the book home and is not uploaded.
+    manifest is stored in the book home and is not uploaded. Git checkouts,
+    including ``.gwt``, are not uploaded.
     """
     home = ensure_book_environment()
     name = (bucket or os.environ.get("AUTOBEAN_S3_BUCKET", "")).strip() or book_bucket_name()
-    clients = visible_clients_dir(clients_root or default_clients_dir())
-    sources = (*book_data_sources(home), ("clients", clients))
+    sources = book_data_sources(home)
     if store is None and not dry_run:
         import boto3
 
@@ -84,27 +82,12 @@ def sync_current_books(
     return report
 
 
-def visible_clients_dir(path: Path) -> Path:
-    """Client directory outside ``.gwt``.
-
-    Running the main checkout uses code under ``.gwt``. The client files
-    backed up are the visible checkout's ``clients/`` directory.
-    """
-    resolved = path.resolve()
-    parts = resolved.parts
-    if ".gwt" not in parts:
-        return resolved
-    repo = Path(*parts[: parts.index(".gwt")])
-    return repo / "clients"
-
-
 def book_data_sources(home: Path) -> tuple[tuple[str, Path], ...]:
-    """Account-data directories in the book, including ones added later.
+    """Account-data directories in the book home, including ones added later.
 
     ``vendors/`` is the directory for vendor accounts. Another account
     collection is another directory beside ``ledger/``. ``sources/`` and
-    hidden directories are left on this machine. Client files are not read
-    from the book home.
+    hidden directories, including ``.gwt``, are left on this machine.
     """
     if not home.is_dir():
         return ()
