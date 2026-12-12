@@ -48,8 +48,9 @@ ledger/*.beancount
 !ledger/main.beancount
 
 # Company books stay on this machine. The public repo is the program.
-clients/acme/
-acme-invoice.pdf
+# Schemas in clients/ stay tracked. A client directory does not.
+clients/*/
+/*.pdf
 ledger/invoice_activity.log
 docs/plaid-security-questionnaire.md
 docs/Invoice-*.pdf
