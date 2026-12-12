@@ -166,7 +166,7 @@ def sync_books(
 def _source_files(sources: tuple[tuple[str, Path], ...]) -> tuple[tuple[str, Path], ...]:
     found: list[tuple[str, Path]] = []
     for prefix, base in sources:
-        if not base.is_dir():
+        if _is_main_checkout(base) or not base.is_dir():
             continue
         keep_account_file = prefix == "config"
         for path in sorted(base.rglob("*")):
@@ -181,7 +181,7 @@ def _source_files(sources: tuple[tuple[str, Path], ...]) -> tuple[tuple[str, Pat
 def _explicit_files(files: tuple[tuple[str, Path], ...]) -> tuple[tuple[str, Path], ...]:
     found: list[tuple[str, Path]] = []
     for key, path in files:
-        if not path.is_file() or path.is_symlink() or _key_blocked(key):
+        if _is_main_checkout(path) or not path.is_file() or path.is_symlink() or _key_blocked(key):
             continue
         found.append((key, path))
     return tuple(found)
@@ -190,7 +190,8 @@ def _explicit_files(files: tuple[tuple[str, Path], ...]) -> tuple[tuple[str, Pat
 def _blocked(path: Path, root: Path, *, keep_account_file: bool = False) -> bool:
     """Skip secrets and hidden directories inside ``root``.
 
-    Parents of ``root``, such as ``.local`` or ``.gwt``, are not hidden data.
+    The book home lives under ``~/.local``. That parent is data. ``.gwt`` is
+    the main code checkout and is never a backup source.
     ``accounts.json`` is skipped except as the bank file under ``config``.
     """
     relative = path.relative_to(root)
@@ -199,6 +200,11 @@ def _blocked(path: Path, root: Path, *, keep_account_file: bool = False) -> bool
     if path.name == ACCOUNT_FILE and keep_account_file:
         return False
     return path.name in SKIP_NAMES or path.name == ACCOUNT_FILE or path.suffix in SKIP_SUFFIXES
+
+
+def _is_main_checkout(path: Path) -> bool:
+    """``.gwt`` holds the main code checkout. It stays hidden."""
+    return ".gwt" in path.resolve().parts
 
 
 def _key_blocked(key: str) -> bool:

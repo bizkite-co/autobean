@@ -2,10 +2,10 @@
 
 Every directory in the book home is account data and is backed up. The
 ledger is one of those directories. Vendor accounts, and any later account
-collection, are sibling directories such as ``vendors/``. Client files stay
-in the checkout and are backed up from there. The program stays in git.
-``sources/`` stays on this machine. Cursor and dedup files are stored under
-the Plaid item id because their local names are the bank access token.
+collection, are sibling directories such as ``vendors/``. Client files are
+read from the visible checkout. ``.gwt`` is the main code checkout and stays
+hidden. ``sources/`` stays on this machine. Cursor and dedup files are stored
+under the Plaid item id because their local names are the bank access token.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.activity import record
@@ -26,8 +27,6 @@ _ITEM_ID = re.compile(r"[A-Za-z0-9]{8,64}")
 _SKIPPED_BOOK_DIRECTORIES = frozenset({"clients", "sources"})
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from src.archive.books import ObjectStore
 
 
@@ -55,7 +54,7 @@ def sync_current_books(
     """
     home = ensure_book_environment()
     name = (bucket or os.environ.get("AUTOBEAN_S3_BUCKET", "")).strip() or book_bucket_name()
-    clients = clients_root or default_clients_dir()
+    clients = visible_clients_dir(clients_root or default_clients_dir())
     sources = (*book_data_sources(home), ("clients", clients))
     if store is None and not dry_run:
         import boto3
@@ -83,6 +82,20 @@ def sync_current_books(
         home=str(autobean_home()),
     )
     return report
+
+
+def visible_clients_dir(path: Path) -> Path:
+    """Client directory outside ``.gwt``.
+
+    Running the main checkout uses code under ``.gwt``. The client files
+    backed up are the visible checkout's ``clients/`` directory.
+    """
+    resolved = path.resolve()
+    parts = resolved.parts
+    if ".gwt" not in parts:
+        return resolved
+    repo = Path(*parts[: parts.index(".gwt")])
+    return repo / "clients"
 
 
 def book_data_sources(home: Path) -> tuple[tuple[str, Path], ...]:

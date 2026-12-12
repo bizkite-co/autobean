@@ -133,11 +133,14 @@ def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
     (home / "properties").mkdir()
     (home / "properties" / "lot.txt").write_text("lot\n", encoding="utf-8")
     (home / "environment").write_text("production\n", encoding="utf-8")
-    clients = tmp_path / ".gwt" / "main" / "clients" / "acme"
-    clients.mkdir(parents=True)
-    (clients / "config.toml").write_text("id = 'acme'\n", encoding="utf-8")
+    hidden_clients = tmp_path / ".gwt" / "main" / "clients" / "acme"
+    hidden_clients.mkdir(parents=True)
+    (hidden_clients / "only-in-main.toml").write_text("code checkout\n", encoding="utf-8")
     (tmp_path / ".gwt" / "main" / "src").mkdir(parents=True)
     (tmp_path / ".gwt" / "main" / "src" / "app.py").write_text("print(1)\n", encoding="utf-8")
+    visible = tmp_path / "clients" / "acme"
+    visible.mkdir(parents=True)
+    (visible / "config.toml").write_text("id = 'acme'\n", encoding="utf-8")
     monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
     monkeypatch.setenv("AUTOBEAN_HOME", str(home))
     monkeypatch.setattr(
@@ -160,6 +163,7 @@ def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
     assert "access-production-other" not in result.output
     assert "download.zip" not in result.output
     assert "src/app.py" not in result.output
+    assert "only-in-main.toml" not in result.output
     assert not (home / ".autobean" / "s3-sync.json").exists()
 
 
