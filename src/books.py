@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 PRODUCTION_HOME = Path.home() / ".local" / "share" / "abean"
@@ -15,10 +16,7 @@ AWS_ACCOUNTS = {
     "production": "227046208770",
     "sandbox": "143544032553",
 }
-BOOK_BUCKETS = {
-    "production": "autobean-prod-books",
-    "sandbox": "autobean-uat-books",
-}
+_BUCKET_STAGE = {"production": "prod", "sandbox": "uat"}
 
 
 def autobean_context() -> str:
@@ -85,17 +83,32 @@ def book_label() -> str:
     return "PRODUCTION" if book_environment() == "production" else "SANDBOX"
 
 
+def account_slug() -> str:
+    """Owner prefix for the book bucket, from ``AUTOBEAN_ACCOUNT``."""
+    raw = os.environ.get("AUTOBEAN_ACCOUNT", "").strip().lower()
+    if not raw:
+        raise ValueError("Set AUTOBEAN_ACCOUNT to your account name, for example bizkite.")
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?", raw):
+        raise ValueError("AUTOBEAN_ACCOUNT must be lowercase letters, numbers, and hyphens.")
+    return raw
+
+
 def book_bucket_name(account_id: str | None = None) -> str:
     """S3 bucket for this book. ``AUTOBEAN_S3_BUCKET`` can override it at upload time.
 
-    The name follows the account: ``autobean-prod-books`` or ``autobean-uat-books``.
+    The template is ``{AUTOBEAN_ACCOUNT}-abean-books-prod`` or
+    ``{AUTOBEAN_ACCOUNT}-abean-books-uat``.
     """
     if account_id:
-        for context, account in AWS_ACCOUNTS.items():
-            if account == account_id:
-                return BOOK_BUCKETS[context]
-        raise RuntimeError(f"No book bucket is defined for account {account_id}.")
-    return BOOK_BUCKETS[autobean_context() or book_environment()]
+        context = next((name for name, account in AWS_ACCOUNTS.items() if account == account_id), "")
+        if not context:
+            raise RuntimeError(f"No book bucket is defined for account {account_id}.")
+    else:
+        context = autobean_context() or book_environment()
+    stage = _BUCKET_STAGE.get(context)
+    if not stage:
+        raise RuntimeError(f"No book bucket stage for {context}.")
+    return f"{account_slug()}-abean-books-{stage}"
 
 
 def ensure_book_environment() -> Path:

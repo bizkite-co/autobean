@@ -67,6 +67,7 @@ A file that is only modified in one checkout is not in the other. `git merge` mo
 
 - `cdk.json` sets `"app": "uv run --extra dev python app.py"`.
 - `make diff`, `make deploy-books`, and `make deploy` create the CDK toolkit when this account and region do not have one. `make bootstrap` updates the toolkit even when it already exists.
+- Book buckets are `{AUTOBEAN_ACCOUNT}-abean-books-prod` and `{AUTOBEAN_ACCOUNT}-abean-books-uat`. This checkout defaults `AUTOBEAN_ACCOUNT` to `bizkite`. Another owner sets their own name in `.envrc.local`. `AUTOBEAN_S3_BUCKET` overrides the name for one upload.
 - Lambda code is bundled from `src/` as-is (no build step).
 - Lambda handler pattern: `src.<module>.handler.handler`.
 - CDK outputs (`cdk.out/`) are gitignored.

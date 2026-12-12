@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cdk.target import ACCOUNTS
-from src.books import autobean_context
+from src.books import autobean_context, book_bucket_name
 
 
 @dataclass(frozen=True)
@@ -40,8 +40,8 @@ def parse_worktrees(text: str) -> list[tuple[Path, str, str]]:
     return found
 
 
-def render(checkouts: list[Checkout], context: str) -> str:
-    """One line per checkout, then the context and whether the commits match."""
+def render(checkouts: list[Checkout], context: str, bucket: str = "") -> str:
+    """One line per checkout, then the context, account, and book bucket."""
     lines = [
         f"{item.branch:<12} {item.commit[:12]:<12} {_dirty(item.dirty):<10} {item.path}"
         for item in checkouts
@@ -57,6 +57,7 @@ def render(checkouts: list[Checkout], context: str) -> str:
     else:
         lines.append(f"context {context}")
         lines.append(f"account {ACCOUNTS[context]}")
+    lines.append(f"bucket {bucket}" if bucket else "bucket unset")
     return "\n".join(lines)
 
 
@@ -87,8 +88,18 @@ def collect() -> list[Checkout]:
     return checkouts
 
 
+def current_bucket() -> str:
+    """Book bucket for this shell. Empty when the context or account name is unset."""
+    if not autobean_context():
+        return ""
+    try:
+        return book_bucket_name()
+    except ValueError:
+        return ""
+
+
 def main() -> None:
-    print(render(collect(), autobean_context()))
+    print(render(collect(), autobean_context(), current_bucket()))
 
 
 if __name__ == "__main__":

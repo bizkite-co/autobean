@@ -6,7 +6,8 @@ from aws_cdk.assertions import Template
 from cdk.stacks.book_archive import BookArchiveStack
 
 
-def test_book_archive_is_a_private_versioned_bucket() -> None:
+def test_book_archive_is_a_private_versioned_bucket(monkeypatch) -> None:
+    monkeypatch.setenv("AUTOBEAN_ACCOUNT", "bizkite")
     app = App()
     stack = BookArchiveStack(
         app,
@@ -18,7 +19,7 @@ def test_book_archive_is_a_private_versioned_bucket() -> None:
     template.has_resource_properties(
         "AWS::S3::Bucket",
         {
-            "BucketName": "autobean-prod-books",
+            "BucketName": "bizkite-abean-books-prod",
             "VersioningConfiguration": {"Status": "Enabled"},
             "PublicAccessBlockConfiguration": {
                 "BlockPublicAcls": True,

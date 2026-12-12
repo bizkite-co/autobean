@@ -1,7 +1,8 @@
 """Private, versioned bucket for the local book.
 
 ``ab sync`` uploads the ledger, reconciliations, activity log, and client
-files here. The name is ``autobean-prod-books`` or ``autobean-uat-books``.
+files here. The name is ``{AUTOBEAN_ACCOUNT}-abean-books-prod`` or
+``{AUTOBEAN_ACCOUNT}-abean-books-uat``.
 Objects are kept.
 """
 

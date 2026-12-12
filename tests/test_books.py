@@ -2,7 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from src.books import autobean_context, autobean_home, book_environment, book_label, ensure_book_environment
+from src.books import (
+    autobean_context,
+    autobean_home,
+    book_bucket_name,
+    book_environment,
+    book_label,
+    ensure_book_environment,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -47,6 +54,29 @@ def test_context_rejects_an_unknown_name(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_unset_environment_is_production(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PLAID_ENVIRONMENT", raising=False)
     assert book_environment() == "production"
+
+
+def test_bucket_uses_the_account_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOBEAN_ACCOUNT", "bizkite")
+    monkeypatch.setenv("AUTOBEAN_CONTEXT", "production")
+    assert book_bucket_name() == "bizkite-abean-books-prod"
+    assert book_bucket_name("227046208770") == "bizkite-abean-books-prod"
+    monkeypatch.setenv("AUTOBEAN_ACCOUNT", "Acme")
+    monkeypatch.setenv("AUTOBEAN_CONTEXT", "sandbox")
+    assert book_bucket_name("143544032553") == "acme-abean-books-uat"
+
+
+def test_bucket_requires_an_account_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AUTOBEAN_ACCOUNT", raising=False)
+    monkeypatch.setenv("AUTOBEAN_CONTEXT", "production")
+    with pytest.raises(ValueError, match="bizkite"):
+        book_bucket_name()
+
+
+def test_bucket_rejects_an_unknown_aws_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOBEAN_ACCOUNT", "bizkite")
+    with pytest.raises(RuntimeError, match="999"):
+        book_bucket_name("999")
 
 
 def test_book_rejects_the_other_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -60,6 +60,7 @@ def test_where_names_both_checkouts_and_the_account() -> None:
             Checkout(Path("/repo/.gwt/main"), "main", "fff999aaa111", 2),
         ],
         "production",
+        "bizkite-abean-books-prod",
     )
     assert "uat" in text
     assert "main" in text
@@ -68,6 +69,16 @@ def test_where_names_both_checkouts_and_the_account() -> None:
     assert "commits differ" in text
     assert "context production" in text
     assert "account 227046208770" in text
+    assert "bucket bizkite-abean-books-prod" in text
+
+
+def test_where_leaves_the_bucket_unset_without_a_context() -> None:
+    from cdk.where import render
+
+    text = render([], "")
+    assert "context unset" in text
+    assert "account unset" in text
+    assert "bucket unset" in text
 
 
 def test_toolkit_destination_is_the_cdk_environment_url() -> None:
