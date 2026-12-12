@@ -110,26 +110,48 @@ def test_manifest_round_trip(tmp_path: Path) -> None:
 
 
 def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
-    home = tmp_path / "home"
+    home = tmp_path / ".local" / "share" / "abean"
     (home / "ledger").mkdir(parents=True)
     (home / "ledger" / "main.beancount").write_text("open Assets:Bank\n", encoding="utf-8")
+    (home / "ledger" / "accounts.json").write_text("{}\n", encoding="utf-8")
     (home / "reconciliations").mkdir()
     (home / "reconciliations" / "note.json").write_text("{}\n", encoding="utf-8")
     (home / "config").mkdir()
-    (home / "config" / "accounts.json").write_text('{"token": "secret"}\n', encoding="utf-8")
-    clients = tmp_path / "clients" / "acme"
+    token = "access-production-secret-token"
+    (home / "config" / "accounts.json").write_text(
+        json.dumps({"accounts": [{"access_token": token, "item_id": "itemid12345678"}]}),
+        encoding="utf-8",
+    )
+    cursor = home / ".autobean" / "cursors"
+    cursor.mkdir(parents=True)
+    (cursor / token).write_text('{"cursor": "now"}\n', encoding="utf-8")
+    (cursor / "access-production-other").write_text("{}\n", encoding="utf-8")
+    (home / "sources" / "intuit").mkdir(parents=True)
+    (home / "sources" / "intuit" / "download.zip").write_bytes(b"zip")
+    clients = tmp_path / ".gwt" / "main" / "clients" / "acme"
     clients.mkdir(parents=True)
     (clients / "config.toml").write_text("id = 'acme'\n", encoding="utf-8")
+    (tmp_path / ".gwt" / "main" / "src").mkdir(parents=True)
+    (tmp_path / ".gwt" / "main" / "src" / "app.py").write_text("print(1)\n", encoding="utf-8")
     monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
     monkeypatch.setenv("AUTOBEAN_HOME", str(home))
-    monkeypatch.setattr("src.archive.service.default_clients_dir", lambda: tmp_path / "clients")
+    monkeypatch.setattr(
+        "src.archive.service.default_clients_dir",
+        lambda: tmp_path / ".gwt" / "main" / "clients",
+    )
     result = CliRunner().invoke(cli, ["sync", "--bucket", "autobean-prod", "--dry-run"])
     assert result.exit_code == 0
     assert "ledger/main.beancount" in result.output
     assert "reconciliations/note.json" in result.output
     assert "clients/acme/config.toml" in result.output
+    assert "config/accounts.json" in result.output
+    assert "state/cursors/itemid12345678.json" in result.output
     assert "would upload" in result.output
-    assert "accounts.json" not in result.output
+    assert "ledger/accounts.json" not in result.output
+    assert token not in result.output
+    assert "access-production-other" not in result.output
+    assert "download.zip" not in result.output
+    assert "src/app.py" not in result.output
     assert not (home / ".autobean" / "s3-sync.json").exists()
 
 

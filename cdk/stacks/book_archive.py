@@ -1,9 +1,10 @@
 """Private, versioned bucket for the local book.
 
-``ab sync`` uploads the ledger, reconciliations, activity log, and client
-files here. The name is ``{AUTOBEAN_ACCOUNT}-abean-books-prod`` or
+``ab sync`` uploads the ledger, reconciliations, activity log, bank
+connection, and client files here. It does not upload the program.
+The name is ``{AUTOBEAN_ACCOUNT}-abean-books-prod`` or
 ``{AUTOBEAN_ACCOUNT}-abean-books-uat``.
-Objects are kept.
+Objects are kept. The bucket is private, versioned, encrypted, and SSL-only.
 """
 
 from typing import Any

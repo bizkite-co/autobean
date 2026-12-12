@@ -24,7 +24,7 @@ from src.cli.console import console
     help="Delete objects this command uploaded whose local file is gone.",
 )
 def sync_cmd(bucket: str | None, dry_run: bool, delete: bool) -> None:
-    """Upload the current book and the client files to S3."""
+    """Back up the ledger, client files, and the rest of this book's data."""
     try:
         report = sync_current_books(bucket=bucket, dry_run=dry_run, delete=delete)
     except ValueError as exc:

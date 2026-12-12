@@ -1,9 +1,10 @@
-"""Upload ledger/ and clients/ to S3, skipping files that have not changed.
+"""Upload book data to S3, skipping files that have not changed.
 
 The manifest in ``.autobean/s3-sync.json`` records size and mtime for each
 object this command uploaded. A later run uploads only files whose size or
-mtime differs. ``config/``, ``sources/``, and token files are not part of the
-walk. ``--delete`` removes only keys this command uploaded.
+mtime differs. Hidden directories count only inside the directory being
+uploaded, so a book under ``~/.local`` is still backed up. ``--delete``
+removes only keys this command uploaded.
 """
 
 from __future__ import annotations
@@ -15,8 +16,9 @@ from typing import Protocol
 
 PREFIXES = ("ledger", "clients")
 MANIFEST_PATH = Path(".autobean") / "s3-sync.json"
-SKIP_NAMES = frozenset({".env", "accounts.json", "credentials", "credentials.json"})
+SKIP_NAMES = frozenset({".env", "credentials", "credentials.json"})
 SKIP_SUFFIXES = frozenset({".pem", ".key"})
+ACCOUNT_FILE = "accounts.json"
 
 
 class ObjectStore(Protocol):
@@ -86,7 +88,7 @@ def iter_book_files(root: Path) -> tuple[Path, ...]:
         for path in sorted(base.rglob("*")):
             if not path.is_file() or path.is_symlink():
                 continue
-            if _blocked(path):
+            if _blocked(path, base):
                 continue
             found.append(path)
     return tuple(found)
@@ -100,13 +102,15 @@ def sync_books(
     dry_run: bool = False,
     delete: bool = False,
     sources: tuple[tuple[str, Path], ...] | None = None,
+    files: tuple[tuple[str, Path], ...] = (),
 ) -> SyncReport:
     """Upload changed books and record them in the local manifest.
 
     ``sources`` is ``(object prefix, directory)``. The default is ``ledger/``
-    and ``clients/`` under ``root``. ``delete`` removes manifest keys whose
-    local file is gone. It does not list the bucket, so objects written by
-    the data pipeline stay in place.
+    and ``clients/`` under ``root``. ``files`` is ``(object key, file)`` for
+    data that needs a different key than its local path. ``delete`` removes
+    manifest keys whose local file is gone. It does not list the bucket, so
+    objects written by the data pipeline stay in place.
     """
     name = bucket.strip()
     if not name:
@@ -120,7 +124,8 @@ def sync_books(
     unchanged: list[str] = []
 
     chosen = sources if sources is not None else tuple((prefix, root / prefix) for prefix in PREFIXES)
-    for key, path in _source_files(chosen):
+    selected = _source_files(chosen) + _explicit_files(files)
+    for key, path in selected:
         stat = path.stat()
         stamp = FileStamp(size=stat.st_size, mtime_ns=stat.st_mtime_ns)
         current[key] = stamp
@@ -163,14 +168,41 @@ def _source_files(sources: tuple[tuple[str, Path], ...]) -> tuple[tuple[str, Pat
     for prefix, base in sources:
         if not base.is_dir():
             continue
+        keep_account_file = prefix == "config"
         for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.is_symlink() or _blocked(path):
+            if not path.is_file() or path.is_symlink():
+                continue
+            if _blocked(path, base, keep_account_file=keep_account_file):
                 continue
             found.append((f"{prefix}/{path.relative_to(base).as_posix()}", path))
     return tuple(found)
 
 
-def _blocked(path: Path) -> bool:
-    if path.name in SKIP_NAMES or path.suffix in SKIP_SUFFIXES:
+def _explicit_files(files: tuple[tuple[str, Path], ...]) -> tuple[tuple[str, Path], ...]:
+    found: list[tuple[str, Path]] = []
+    for key, path in files:
+        if not path.is_file() or path.is_symlink() or _key_blocked(key):
+            continue
+        found.append((key, path))
+    return tuple(found)
+
+
+def _blocked(path: Path, root: Path, *, keep_account_file: bool = False) -> bool:
+    """Skip secrets and hidden directories inside ``root``.
+
+    Parents of ``root``, such as ``.local`` or ``.gwt``, are not hidden data.
+    ``accounts.json`` is skipped except as the bank file under ``config``.
+    """
+    relative = path.relative_to(root)
+    if any(part.startswith(".") for part in relative.parts):
         return True
-    return any(part in SKIP_NAMES or (part.startswith(".") and part not in {".", ".."}) for part in path.parts)
+    if path.name == ACCOUNT_FILE and keep_account_file:
+        return False
+    return path.name in SKIP_NAMES or path.name == ACCOUNT_FILE or path.suffix in SKIP_SUFFIXES
+
+
+def _key_blocked(key: str) -> bool:
+    parts = [part for part in key.split("/") if part]
+    if not parts or any(part in {".", ".."} or part.startswith(".") for part in parts):
+        return True
+    return parts[-1] in SKIP_NAMES or parts[-1].endswith(tuple(SKIP_SUFFIXES))
