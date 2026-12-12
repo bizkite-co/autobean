@@ -1,7 +1,8 @@
 """Private, versioned bucket for the local book.
 
-``ab sync`` uploads the ledger, reconciliations, activity log, bank
-connection, and client files here. It does not upload the program.
+``ab sync`` uploads the book home and the client files here. A new
+account directory beside the ledger, such as vendor accounts, is included.
+It does not upload the program.
 The name is ``{AUTOBEAN_ACCOUNT}-abean-books-prod`` or
 ``{AUTOBEAN_ACCOUNT}-abean-books-uat``.
 Objects are kept. The bucket is private, versioned, encrypted, and SSL-only.

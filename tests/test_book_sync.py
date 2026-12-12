@@ -128,6 +128,11 @@ def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
     (cursor / "access-production-other").write_text("{}\n", encoding="utf-8")
     (home / "sources" / "intuit").mkdir(parents=True)
     (home / "sources" / "intuit" / "download.zip").write_bytes(b"zip")
+    (home / "vendors").mkdir()
+    (home / "vendors" / "acme.toml").write_text("name = 'acme'\n", encoding="utf-8")
+    (home / "properties").mkdir()
+    (home / "properties" / "lot.txt").write_text("lot\n", encoding="utf-8")
+    (home / "environment").write_text("production\n", encoding="utf-8")
     clients = tmp_path / ".gwt" / "main" / "clients" / "acme"
     clients.mkdir(parents=True)
     (clients / "config.toml").write_text("id = 'acme'\n", encoding="utf-8")
@@ -145,6 +150,9 @@ def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
     assert "reconciliations/note.json" in result.output
     assert "clients/acme/config.toml" in result.output
     assert "config/accounts.json" in result.output
+    assert "vendors/acme.toml" in result.output
+    assert "properties/lot.txt" in result.output
+    assert "environment" in result.output
     assert "state/cursors/itemid12345678.json" in result.output
     assert "would upload" in result.output
     assert "ledger/accounts.json" not in result.output

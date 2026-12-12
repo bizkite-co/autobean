@@ -68,7 +68,7 @@ A file that is only modified in one checkout is not in the other. `git merge` mo
 - `cdk.json` sets `"app": "uv run --extra dev python app.py"`.
 - `make diff`, `make deploy-books`, and `make deploy` create the CDK toolkit when this account and region do not have one. `make bootstrap` updates the toolkit even when it already exists.
 - Book buckets are `{AUTOBEAN_ACCOUNT}-abean-books-prod` and `{AUTOBEAN_ACCOUNT}-abean-books-uat`. This checkout defaults `AUTOBEAN_ACCOUNT` to `bizkite`. Another owner sets their own name in `.envrc.local`. `AUTOBEAN_S3_BUCKET` overrides the name for one upload.
-- `ab sync` backs up the book: ledger, reconciliations, logs, `config/accounts.json`, Plaid cursor and dedup state under the item id, and `clients/`. It does not upload the program, `sources/`, or `.autobean` under its local names. The local names of the cursor files are bank access tokens.
+- `ab sync` backs up every directory in the book home. `ledger/` is the journal. Vendor accounts and later account collections are sibling directories, for example `vendors/`. `clients/` stays in the checkout and is backed up from there. The sync also stores `config/accounts.json` and Plaid cursor and dedup state under the item id. It does not upload the program, `sources/`, or `.autobean` under its local names. The local names of the cursor files are bank access tokens.
 - Lambda code is bundled from `src/` as-is (no build step).
 - Lambda handler pattern: `src.<module>.handler.handler`.
 - CDK outputs (`cdk.out/`) are gitignored.

@@ -1,9 +1,11 @@
 """Upload the current book. The CLI and the TUI both call this.
 
-The backup is the ledger, reconciliations, activity log, bank connection,
-Plaid sync state, and client files. The program stays in git. Cursor and
-dedup files are stored under the Plaid item id because their local names
-are the bank access token.
+Every directory in the book home is account data and is backed up. The
+ledger is one of those directories. Vendor accounts, and any later account
+collection, are sibling directories such as ``vendors/``. Client files stay
+in the checkout and are backed up from there. The program stays in git.
+``sources/`` stays on this machine. Cursor and dedup files are stored under
+the Plaid item id because their local names are the bank access token.
 """
 
 from __future__ import annotations
@@ -14,11 +16,14 @@ import re
 from typing import TYPE_CHECKING
 
 from src.activity import record
-from src.archive.books import SyncReport, sync_books
+from src.archive.books import ACCOUNT_FILE, SKIP_NAMES, SKIP_SUFFIXES, SyncReport, sync_books
 from src.books import autobean_home, book_bucket_name, ensure_book_environment
 from src.invoice.client_store import default_clients_dir
 
 _ITEM_ID = re.compile(r"[A-Za-z0-9]{8,64}")
+# Client files have their own checkout directory. Source downloads can hold
+# credentials, so that directory is not a backup.
+_SKIPPED_BOOK_DIRECTORIES = frozenset({"clients", "sources"})
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,19 +50,13 @@ def sync_current_books(
 ) -> SyncReport:
     """Upload this book's data and the client files.
 
-    The manifest is stored in the book home and is not uploaded. Source
-    downloads and the program are not uploaded.
+    A new directory in the book home is included on the next sync. The
+    manifest is stored in the book home and is not uploaded.
     """
     home = ensure_book_environment()
     name = (bucket or os.environ.get("AUTOBEAN_S3_BUCKET", "")).strip() or book_bucket_name()
     clients = clients_root or default_clients_dir()
-    sources = (
-        ("ledger", home / "ledger"),
-        ("reconciliations", home / "reconciliations"),
-        ("logs", home / "logs"),
-        ("config", home / "config"),
-        ("clients", clients),
-    )
+    sources = (*book_data_sources(home), ("clients", clients))
     if store is None and not dry_run:
         import boto3
 
@@ -71,7 +70,7 @@ def sync_current_books(
         dry_run=dry_run,
         delete=delete,
         sources=sources,
-        files=bank_state_files(home),
+        files=(*bank_state_files(home), *book_root_files(home)),
     )
     record(
         sync_summary(report),
@@ -84,6 +83,42 @@ def sync_current_books(
         home=str(autobean_home()),
     )
     return report
+
+
+def book_data_sources(home: Path) -> tuple[tuple[str, Path], ...]:
+    """Account-data directories in the book, including ones added later.
+
+    ``vendors/`` is the directory for vendor accounts. Another account
+    collection is another directory beside ``ledger/``. ``sources/`` and
+    hidden directories are left on this machine. Client files are not read
+    from the book home.
+    """
+    if not home.is_dir():
+        return ()
+    found: list[tuple[str, Path]] = []
+    for path in sorted(home.iterdir()):
+        if path.is_symlink() or not path.is_dir():
+            continue
+        if path.name.startswith(".") or path.name in _SKIPPED_BOOK_DIRECTORIES:
+            continue
+        found.append((path.name, path))
+    return tuple(found)
+
+
+def book_root_files(home: Path) -> tuple[tuple[str, Path], ...]:
+    """Files stored directly in the book home, such as the environment marker."""
+    if not home.is_dir():
+        return ()
+    found: list[tuple[str, Path]] = []
+    for path in sorted(home.iterdir()):
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.name.startswith(".") or path.name in SKIP_NAMES or path.name == ACCOUNT_FILE:
+            continue
+        if path.suffix in SKIP_SUFFIXES:
+            continue
+        found.append((path.name, path))
+    return tuple(found)
 
 
 def bank_state_files(home: Path) -> tuple[tuple[str, Path], ...]:
