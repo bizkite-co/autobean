@@ -195,6 +195,8 @@ def test_ledger_path_is_the_transaction_table(tmp_path: Path) -> None:
             assert app.query_one("#ledger-table").display is True
             labels = [column.label.plain for column in app.query_one("#ledger-table").columns.values()]
             assert labels[:2] == ["Date", "Amount"]
+            assert app.query_one("#ledger-filter").styles.height.value == 1
+            assert app.query_one("#ledger-filter").styles.margin.bottom == 0
             assert "foo.beancount" not in str(app.query_one("#preview-text").render())
             assert (tmp_path / ".autobean" / "current").read_text(encoding="utf-8").strip() == "ledger"
 

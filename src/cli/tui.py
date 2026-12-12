@@ -304,9 +304,14 @@ class AutobeanApp(App[None]):
     }
     #ledger-filter {
         display: none;
-        margin: 0 0 1 0;
+        height: 1;
+        margin: 0;
+        padding: 0 1;
         border: none;
         background: $surface-lighten-1;
+        &:focus {
+            border: none;
+        }
     }
     #ledger-status {
         display: none;
@@ -384,6 +389,7 @@ class AutobeanApp(App[None]):
                 yield Input(
                     placeholder="Type to filter transactions... (/ to focus, Esc or Enter to return)",
                     id="ledger-filter",
+                    compact=True,
                 )
                 yield Label("", id="ledger-status")
                 yield VimDataTable(id="focus-table")
