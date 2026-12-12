@@ -267,19 +267,33 @@ class AutobeanApp(App[None]):
     #miller {
         height: 1fr;
     }
-    #parent-table {
+    .column-title {
+        height: 1;
+        padding: 0 1;
+        text-style: bold;
+        color: $text-muted;
+    }
+    #context-column {
         width: 28;
         height: 1fr;
     }
+    #parent-table {
+        width: 100%;
+        height: 1fr;
+    }
     #focus-column {
-        width: 1fr;
+        width: 1.2fr;
         height: 1fr;
     }
     #focus-table {
         height: 1fr;
     }
-    #preview-pane {
+    #content-column {
         width: 2fr;
+        height: 1fr;
+    }
+    #preview-pane {
+        width: 100%;
         height: 1fr;
         padding: 0 1;
         background: $surface-darken-1;
@@ -362,8 +376,11 @@ class AutobeanApp(App[None]):
         yield Static("", id="summary-banner")
         yield Label("", id="status-label")
         with Horizontal(id="miller"):
-            yield VimDataTable(id="parent-table")
+            with Vertical(id="context-column"):
+                yield Static("Context", classes="column-title", id="context-title")
+                yield VimDataTable(id="parent-table")
             with Vertical(id="focus-column"):
+                yield Static("Focus", classes="column-title", id="focus-title")
                 yield Input(
                     placeholder="Type to filter transactions... (/ to focus, Esc or Enter to return)",
                     id="ledger-filter",
@@ -371,8 +388,10 @@ class AutobeanApp(App[None]):
                 yield Label("", id="ledger-status")
                 yield VimDataTable(id="focus-table")
                 yield VimDataTable(id="ledger-table")
-            with VerticalScroll(id="preview-pane"):
-                yield Static("", id="preview-text")
+            with Vertical(id="content-column"):
+                yield Static("Content", classes="column-title", id="content-title")
+                with VerticalScroll(id="preview-pane"):
+                    yield Static("", id="preview-text")
         with Container(id="help-store"):
             yield Static(
                 Panel(

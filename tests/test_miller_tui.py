@@ -199,3 +199,19 @@ def test_ledger_path_is_the_transaction_table(tmp_path: Path) -> None:
             assert (tmp_path / ".autobean" / "current").read_text(encoding="utf-8").strip() == "ledger"
 
     asyncio.run(run())
+
+
+def test_miller_headers_and_focus_width(tmp_path: Path) -> None:
+    app = AutobeanApp(invoice_manager=DefaultInvoiceManager(tmp_path), ledger_service=_EmptyLedger())
+
+    async def run() -> None:
+        async with app.run_test(size=(100, 24)):
+            titles = [
+                str(app.query_one("#context-title").render()),
+                str(app.query_one("#focus-title").render()),
+                str(app.query_one("#content-title").render()),
+            ]
+            assert titles == ["Context", "Focus", "Content"]
+            assert app.query_one("#focus-column").styles.width.value == 1.2
+
+    asyncio.run(run())

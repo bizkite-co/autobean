@@ -1,5 +1,5 @@
 # Recipes use /bin/sh. Make does not honor a shebang on this file.
-.PHONY: help synth toolkit bootstrap diff deploy-books deploy test lint prod
+.PHONY: help where synth toolkit bootstrap diff deploy-books deploy test lint prod
 help: ## Display this help screen
 	@echo "Available commands:"
 	@awk 'BEGIN {FS = ":.*?## "}; /^[a-zA-Z_-]+:.*?## / {printf "  \033[32m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -7,6 +7,9 @@ help: ## Display this help screen
 # ==============================================================================
 # Application Tasks
 # ==============================================================================
+
+where: ## Show both checkouts, their commits, and the account for this shell
+	@python -m cdk.where
 
 synth: ## Synth the CDK stacks for this context
 	@cdk synth
