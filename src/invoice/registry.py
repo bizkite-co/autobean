@@ -53,7 +53,7 @@ class InvoiceRegistryEntry(BaseModel):
     issue_date: date
     due_date: date
     amount: Decimal = Field(default=Decimal("0.00"))
-    status: str = "pending"  # "pending", "sent", "paid"
+    status: str = "pending"  # "pending", "issued", "sent", "paid"
     file_path: str = ""
 
     def to_usv_row(self) -> str:
@@ -119,10 +119,18 @@ def read_registry(usv_path: Path) -> list[InvoiceRegistryEntry]:
     return entries
 
 
+def registry_sort_key(entry: InvoiceRegistryEntry) -> tuple[int, int | str]:
+    """Order the index by invoice number, then by any non-numeric id."""
+    invoice_id = entry.invoice_id.strip()
+    if invoice_id.isdigit():
+        return (0, int(invoice_id))
+    return (1, invoice_id)
+
+
 def write_registry(usv_path: Path, entries: list[InvoiceRegistryEntry]) -> None:
-    """Write entries to invoices.usv separated by USV_DELIMITER and LF."""
+    """Write entries to invoices.usv, sorted by the invoice id column."""
     usv_path.parent.mkdir(parents=True, exist_ok=True)
-    rows = [entry.to_usv_row() for entry in entries]
+    rows = [entry.to_usv_row() for entry in sorted(entries, key=registry_sort_key)]
     content = "\n".join(rows)
     if content:
         content += "\n"
@@ -190,16 +198,40 @@ def billed_total_for_document(
     document: Path,
     clients_root: Path | None = None,
 ) -> Decimal | None:
-    """Draft the invoice file and return its total.
+    """Return the invoice total.
 
-    The registry used to store the retainer fee from the day the row was
-    created. Line items added later live only in the TOML. Unclassified work
-    is not a total yet, so this returns None and the stored amount stays.
+    A QuickBooks copy stores each billed amount on ``[[line]]``. That sum is
+    the total. Drafting it against the current agreement would replace the
+    historical figure. Other invoices draft as before. Unclassified work is
+    not a total yet, so this returns None and the stored amount stays.
     """
+    recorded = _recorded_line_total(document)
+    if recorded is not None:
+        return recorded
     try:
         return draft_invoice_document(company_id, document, clients_root).subtotal
     except (OSError, ValueError):
         return None
+
+
+def _recorded_line_total(document: Path) -> Decimal | None:
+    import tomllib
+
+    if not document.is_file():
+        return None
+    try:
+        raw = tomllib.loads(document.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    rows = raw.get("line")
+    if not isinstance(rows, list) or not rows:
+        return None
+    total = Decimal("0")
+    for item in rows:
+        if not isinstance(item, dict) or "amount" not in item:
+            return None
+        total += Decimal(str(item["amount"]))
+    return total
 
 
 def get_client_invoices(company_id: str, clients_root: Path | None = None) -> list[InvoiceRegistryEntry]:

@@ -98,6 +98,59 @@ def test_login_required_is_logged_without_the_token(tmp_path, monkeypatch) -> No
     assert read_activity()[0]["login_required"] is True
 
 
+def test_posted_charge_replaces_its_pending_row(tmp_path, monkeypatch) -> None:
+    _isolate(monkeypatch, tmp_path)
+    monkeypatch.setattr("src.activity._local_today", lambda: date(2026, 12, 10))
+    pending = _txn()
+    pending.metadata = {"source": "plaid", "plaid_id": "pending_1", "plaid_pending": "True"}
+    pending.flag = "!"
+    posted = _txn()
+    posted.metadata = {
+        "source": "plaid",
+        "plaid_id": "posted_1",
+        "plaid_pending": "False",
+        "plaid_pending_id": "pending_1",
+    }
+    other = _txn()
+    other.payee = "OTHER"
+    other.metadata = {"source": "plaid", "plaid_id": "other_1", "plaid_pending": "False"}
+    first = SyncResult(access_token=TOKEN, new_transactions=[pending, other])
+    sync_configured_accounts(
+        connection=_Connection([{"access_token": TOKEN, "institution_name": "Chase", "account_ids": {}}]),
+        orchestrator=_Orchestrator(first),
+    )
+    second = SyncResult(
+        access_token=TOKEN,
+        new_transactions=[posted],
+        removed_ids=["pending_1"],
+    )
+    report = sync_configured_accounts(
+        connection=_Connection([{"access_token": TOKEN, "institution_name": "Chase", "account_ids": {}}]),
+        orchestrator=_Orchestrator(second),
+    )
+
+    journal = "".join(path.read_text(encoding="utf-8") for path in (tmp_path / "ledger").rglob("*.beancount"))
+    assert 'plaid_id: "pending_1"' not in journal
+    assert journal.count('plaid_id: "posted_1"') == 1
+    assert 'plaid_id: "other_1"' in journal
+    assert report.outcomes[0].removed_count == 1
+
+
+def test_same_day_charges_with_different_ids_both_stay(tmp_path, monkeypatch) -> None:
+    _isolate(monkeypatch, tmp_path)
+    first = _txn()
+    first.metadata = {"source": "plaid", "plaid_id": "amazon_1", "plaid_pending": "False"}
+    second = _txn()
+    second.metadata = {"source": "plaid", "plaid_id": "amazon_2", "plaid_pending": "False"}
+    sync_configured_accounts(
+        connection=_Connection([{"access_token": TOKEN, "institution_name": "Chase", "account_ids": {}}]),
+        orchestrator=_Orchestrator(SyncResult(access_token=TOKEN, new_transactions=[first, second])),
+    )
+    journal = "".join(path.read_text(encoding="utf-8") for path in (tmp_path / "ledger").rglob("*.beancount"))
+    assert 'plaid_id: "amazon_1"' in journal
+    assert 'plaid_id: "amazon_2"' in journal
+
+
 def test_no_configured_accounts(tmp_path, monkeypatch) -> None:
     _isolate(monkeypatch, tmp_path)
     report = sync_configured_accounts(connection=_Connection([]), orchestrator=_Orchestrator())

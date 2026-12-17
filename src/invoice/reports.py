@@ -60,7 +60,7 @@ def generate_invoice_summary(
     trailing_cutoff = today - timedelta(days=365)
     current_year = today.year
 
-    company_ids = [company_id] if company_id else directory.list_ids()
+    company_ids = _summary_companies(root, directory, company_id)
     all_entries: list[InvoiceRegistryEntry] = []
 
     for cid in sorted(company_ids):
@@ -86,6 +86,8 @@ def generate_invoice_summary(
                 summary.total_overdue_payment += entry.amount
                 summary.overdue_payments.append(entry)
 
+        elif entry.status == "issued":
+            continue
         elif entry.status == "paid":
             summary.paid_count += 1
             summary.paid_invoices.append(entry)
@@ -102,3 +104,15 @@ def generate_invoice_summary(
     summary.overdue_payments.sort(key=lambda e: e.due_date)
 
     return summary
+
+
+def _summary_companies(root: Path, directory: TomlClientDirectory, company_id: str | None) -> list[str]:
+    """Clients with a descriptor, plus any directory that already has a registry."""
+    if company_id:
+        return [company_id]
+    found = set(directory.list_ids())
+    if root.is_dir():
+        for child in root.iterdir():
+            if child.is_dir() and (child / "invoices" / "invoices.usv").is_file():
+                found.add(child.name)
+    return sorted(found)

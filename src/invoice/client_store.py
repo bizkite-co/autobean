@@ -1,7 +1,8 @@
 """TOML client descriptors.
 
-One file per company, ``clients/<id>.toml``. Each file points at
-``clients/client.schema.json`` with a Tombi ``#:schema`` directive. cocli keeps
+One directory per company, ``clients/<id>/config.toml``, under the book home.
+Each file points at ``client.schema.json`` with a Tombi ``#:schema`` directive.
+The schema ships with the program and is copied into the book. cocli keeps
 CRM bodies as Markdown with YAML frontmatter and uses TOML for its own config.
 These files are the billing config, joined to cocli later by domain and person slug.
 """
@@ -21,6 +22,7 @@ from pydantic import ValidationError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+from src.books import clients_dir
 from src.invoice.clients import (
     CLASSIFY_CHOICES,
     HOURLY_DISPOSITIONS,
@@ -66,9 +68,25 @@ class Ask(Protocol):
         ...
 
 
+def schema_directory() -> Path:
+    """Schema files shipped with the program."""
+    return Path(__file__).resolve().parent / "schemas"
+
+
+def install_client_schemas(clients_root: Path) -> None:
+    """Copy the program schemas into an account ``clients/`` directory."""
+    clients_root.mkdir(parents=True, exist_ok=True)
+    for path in sorted(schema_directory().glob("*.schema.json")):
+        target = clients_root / path.name
+        data = path.read_bytes()
+        if target.is_file() and target.read_bytes() == data:
+            continue
+        target.write_bytes(data)
+
+
 def default_clients_dir() -> Path:
-    """Repo ``clients/`` directory, independent of the working directory."""
-    return Path(__file__).resolve().parents[2] / "clients"
+    """Account ``clients/`` directory, independent of the working directory."""
+    return clients_dir()
 
 
 class TomlClientDirectory:

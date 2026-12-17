@@ -1,4 +1,4 @@
-"""Append TUI failures to ``.logs/tui.log`` in the repository."""
+"""Append TUI failures to ``.logs/tui.log`` in the book home."""
 
 from __future__ import annotations
 

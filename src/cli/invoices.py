@@ -31,6 +31,38 @@ def invoice() -> None:
     """Manage invoices, registry, and reports."""
 
 
+@invoice.command("import-quickbooks")
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
+def import_quickbooks_cmd(source: Path) -> None:
+    """Copy QuickBooks customer invoice PDFs into the book as invoice files."""
+    from src.books import clients_dir
+    from src.invoice.client_store import install_client_schemas
+    from src.invoice.quickbooks_documents import import_quickbooks_invoices
+
+    root = clients_dir()
+    install_client_schemas(root)
+    result = import_quickbooks_invoices(source, root)
+    console.print(
+        f"{len(result.written)} written, {len(result.skipped)} already in the book."
+    )
+    if result.mismatched:
+        console.print("Line totals differ from the PDF total: " + ", ".join(result.mismatched))
+
+
+@invoice.command("adopt-quickbooks")
+def adopt_quickbooks_cmd() -> None:
+    """Register QuickBooks invoice copies as issued. Do not post cash."""
+    from src.books import clients_dir
+    from src.invoice.quickbooks_documents import adopt_quickbooks_invoices
+
+    result = adopt_quickbooks_invoices(clients_dir())
+    console.print(
+        f"{len(result.written)} issued, {len(result.skipped)} already in the registry."
+    )
+    if result.mismatched:
+        console.print("Line totals differ from the PDF total: " + ", ".join(result.mismatched))
+
+
 @invoice.command("new")
 @click.argument("company_id")
 @click.option("--period", default=None, help="Billing period YYYY-MM (e.g. 2026-11). Defaults to next unbilled month.")

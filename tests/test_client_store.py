@@ -12,6 +12,7 @@ from tests.example_client import example_config_text, example_record, write_exam
 from src.invoice.client_store import (
     TomlClientDirectory,
     classify_added,
+    schema_directory,
     interview_classification,
     interview_client,
     parse_client_toml,
@@ -55,7 +56,7 @@ class ScriptedAsk:
 
 def _client_schema() -> Draft202012Validator:
     """Validate as Tombi does: a TOML float is not an integer, even when it is whole."""
-    schema = json.loads(TomlClientDirectory().root.joinpath("client.schema.json").read_text(encoding="utf-8"))
+    schema = json.loads((schema_directory() / "client.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     type_checker = Draft202012Validator.TYPE_CHECKER.redefine(
         "integer",

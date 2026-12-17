@@ -27,6 +27,7 @@ class ItemSyncOutcome:
     access_token: str = ""
     new_count: int = 0
     modified_count: int = 0
+    removed_count: int = 0
     path: str = ""
     error: str = ""
     login_required: bool = False
@@ -50,8 +51,12 @@ class SyncReport:
             return "No accounts configured."
         new = sum(item.new_count for item in self.outcomes)
         modified = sum(item.modified_count for item in self.outcomes)
+        removed = sum(item.removed_count for item in self.outcomes)
         failed = sum(1 for item in self.outcomes if item.error or item.login_required)
-        return f"Plaid sync finished. {new} new, {modified} modified, {failed} failed."
+        return (
+            f"Plaid sync finished. {new} new, {modified} modified, "
+            f"{removed} removed, {failed} failed."
+        )
 
 
 def token_hint(token: str) -> str:
@@ -63,20 +68,27 @@ def token_hint(token: str) -> str:
     return "(hidden)"
 
 
-def _write_ledger(result: SyncResult) -> str:
+def _write_ledger(result: SyncResult) -> tuple[str, int]:
+    from src.bank.journal import drop_plaid_ids, superseded_ids
+
+    removed = drop_plaid_ids(ledger_dir(), superseded_ids(result))
     entries = result.new_transactions + result.modified_transactions
     if not entries:
-        return ""
+        return "", removed
     journal = format_transactions(entries)
+    if not journal.endswith("\n"):
+        journal += "\n"
     date_str = dt.datetime.now(dt.UTC).strftime("%Y/%m/%d")
     path = ledger_dir() / date_str / "plaid.beancount"
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         with path.open("a", encoding="utf-8") as handle:
-            handle.write("\n" + journal)
+            if path.stat().st_size and not journal.startswith("\n"):
+                handle.write("\n")
+            handle.write(journal)
     else:
         path.write_text(journal, encoding="utf-8")
-    return str(path)
+    return str(path), removed
 
 
 def _log_outcome(item: ItemSyncOutcome) -> None:
@@ -109,6 +121,7 @@ def _log_outcome(item: ItemSyncOutcome) -> None:
             token_hint=item.token_hint,
             new_count=item.new_count,
             modified_count=item.modified_count,
+            removed_count=item.removed_count,
             path=item.path,
         )
         return
@@ -183,8 +196,7 @@ def sync_configured_accounts(
             result = results[0]
             outcome.new_count = len(result.new_transactions)
             outcome.modified_count = len(result.modified_transactions)
-            if result.new_transactions or result.modified_transactions:
-                outcome.path = _write_ledger(result)
+            outcome.path, outcome.removed_count = _write_ledger(result)
         except Exception as exc:
             message = str(exc)
             if "ITEM_LOGIN_REQUIRED" in message:

@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 _START = re.compile(r"^(\d{4}-\d{2}-\d{2}) ([*!]) \"([^\"]*)\"(?: \"([^\"]*)\")?")
-_META = re.compile(r"^\s+([a-z][a-z0-9_-]*):\s+\"?([^\"]*?)\"?\s*$")
+_META = re.compile(r"^\s+([a-z][a-z0-9_-]*):\s+(.*)$")
 _POSTING = re.compile(r"^\s+\*?\s*([A-Z][A-Za-z0-9:-]*)\s+(-?[\d,]+(?:\.\d+)?)\s+([A-Z]{3})\s*$")
 
 
@@ -41,14 +41,17 @@ def parse_transactions(text: str) -> list[ParsedTxn]:
             continue
         metadata: dict[str, str] = {}
         postings: list[tuple[str, Decimal, str]] = []
-        for line in lines[start + 1 : end]:
-            meta = _META.match(line)
-            if meta:
-                metadata[meta.group(1)] = meta.group(2)
+        cursor = start + 1
+        while cursor < end:
+            meta = _read_metadata(lines, cursor)
+            if meta is not None:
+                key, value, cursor = meta
+                metadata[key] = value
                 continue
-            posting = _POSTING.match(line)
+            posting = _POSTING.match(lines[cursor])
             if posting:
                 postings.append((posting.group(1), Decimal(posting.group(2).replace(",", "")), posting.group(3)))
+            cursor += 1
         parsed.append(
             ParsedTxn(
                 start=start,
@@ -61,6 +64,29 @@ def parse_transactions(text: str) -> list[ParsedTxn]:
             )
         )
     return parsed
+
+
+def _read_metadata(lines: list[str], index: int) -> tuple[str, str, int] | None:
+    """One metadata field. A quoted value may continue on the following lines."""
+    matched = _META.match(lines[index].rstrip("\n"))
+    if matched is None:
+        return None
+    key, rest = matched.group(1), matched.group(2).strip()
+    if not rest.startswith('"'):
+        return key, rest.strip('"'), index + 1
+    body = rest[1:]
+    if body.endswith('"'):
+        return key, body[:-1], index + 1
+    parts = [body.strip()]
+    cursor = index + 1
+    while cursor < len(lines):
+        chunk = lines[cursor].rstrip("\n").strip()
+        cursor += 1
+        if chunk.endswith('"'):
+            parts.append(chunk[:-1].strip())
+            break
+        parts.append(chunk)
+    return key, "\n".join(part for part in parts if part), cursor
 
 
 def block_hash(block: str) -> str:

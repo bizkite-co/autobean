@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-PREFIXES = ("ledger", "clients")
+PREFIXES = ("ledger", "clients", "vendors")
 MANIFEST_PATH = Path(".autobean") / "s3-sync.json"
 SKIP_NAMES = frozenset({".env", "credentials", "credentials.json"})
 SKIP_SUFFIXES = frozenset({".pem", ".key"})
@@ -79,7 +79,7 @@ def save_manifest(root: Path, files: dict[str, FileStamp]) -> None:
 
 
 def iter_book_files(root: Path) -> tuple[Path, ...]:
-    """Files under ledger/ and clients/, excluding token-like names."""
+    """Files under ledger/, clients/, and vendors/, excluding token-like names."""
     found: list[Path] = []
     for prefix in PREFIXES:
         base = root / prefix
@@ -106,8 +106,8 @@ def sync_books(
 ) -> SyncReport:
     """Upload changed books and record them in the local manifest.
 
-    ``sources`` is ``(object prefix, directory)``. The default is ``ledger/``
-    and ``clients/`` under ``root``. ``files`` is ``(object key, file)`` for
+    ``sources`` is ``(object prefix, directory)``. The default is ``ledger/``,
+    ``clients/``, and ``vendors/`` under ``root``. ``files`` is ``(object key, file)`` for
     data that needs a different key than its local path. ``delete`` removes
     manifest keys whose local file is gone. It does not list the bucket, so
     objects written by the data pipeline stay in place.

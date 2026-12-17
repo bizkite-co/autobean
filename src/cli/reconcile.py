@@ -5,6 +5,7 @@ from __future__ import annotations
 import rich_click as click
 
 from src.cli.console import console
+from src.reconcile.issued import IssuedSettlement, settle_issued_invoices
 from src.reconcile.service import Applied, list_records, reconcile
 
 
@@ -15,6 +16,13 @@ def reconcile_group(ctx: click.Context, dry_run: bool) -> None:
     """Link a cleared bank deposit to one open invoice and record the decision."""
     if ctx.invoked_subcommand is None:
         _print(reconcile(dry_run=dry_run), dry_run=dry_run)
+
+
+@reconcile_group.command("issued")
+@click.option("--dry-run", is_flag=True, help="Show covered invoices without moving them.")
+def reconcile_issued(dry_run: bool) -> None:
+    """Mark issued invoices paid when Chase deposits already cover them."""
+    _print_issued(settle_issued_invoices(dry_run=dry_run), dry_run=dry_run)
 
 
 @reconcile_group.command("log")
@@ -30,6 +38,18 @@ def reconcile_log() -> None:
             f"{record.get('amount')} {record.get('currency')}  "
             f"invoice {record.get('invoice_id') or '—'}  "
             f"{record.get('reason')}"
+        )
+
+
+def _print_issued(results: list[IssuedSettlement], *, dry_run: bool) -> None:
+    if not results:
+        console.print("No issued invoice was covered by a Chase deposit.")
+        return
+    prefix = "Would mark paid" if dry_run else "Marked paid"
+    for item in results:
+        console.print(
+            f"{prefix} {item.invoice.client_id} {item.invoice.invoice_id}  "
+            f"{item.invoice.amount} USD  issued {item.invoice.issue_date.isoformat()}"
         )
 
 

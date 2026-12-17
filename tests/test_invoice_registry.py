@@ -82,6 +82,41 @@ def test_registry_file_round_trip(tmp_path: Path) -> None:
     assert loaded[1].status == "pending"
 
 
+def test_registry_is_sorted_by_invoice_id(tmp_path: Path) -> None:
+    usv_path = tmp_path / "invoices.usv"
+    entries = [
+        InvoiceRegistryEntry(
+            invoice_id="1064",
+            period="2026-12",
+            issue_date=date(2026, 12, 15),
+            due_date=date(2027, 1, 1),
+            amount=Decimal("100.00"),
+            status="sent",
+            file_path="sent/2026/1064/1064.toml",
+        ),
+        InvoiceRegistryEntry(
+            invoice_id="1008",
+            period="2023-06",
+            issue_date=date(2023, 6, 1),
+            due_date=date(2023, 6, 1),
+            amount=Decimal("50.00"),
+            status="issued",
+            file_path="issued/2023/1008/1008.toml",
+        ),
+        InvoiceRegistryEntry(
+            invoice_id="1061",
+            period="2026-09",
+            issue_date=date(2026, 9, 30),
+            due_date=date(2026, 10, 29),
+            amount=Decimal("2000.00"),
+            status="paid",
+            file_path="paid/2026/1061/1061.toml",
+        ),
+    ]
+    write_registry(usv_path, entries)
+    assert [entry.invoice_id for entry in read_registry(usv_path)] == ["1008", "1061", "1064"]
+
+
 def test_ensure_datapackage(tmp_path: Path) -> None:
     dp = ensure_datapackage(tmp_path, name="test-client-invoices")
     assert dp.is_file()

@@ -120,6 +120,22 @@ def import_cmd(source: str, file: str) -> None:
             f"{result.undated} undated → [dim]{result.path}[/]"
         )
         return
+    if source == "chase":
+        import re
+
+        from src.importers.chase import import_chase_csv
+
+        mask = ""
+        found = re.search(r"Chase(\d{4})", Path(file).name)
+        if found:
+            mask = found.group(1)
+        result = import_chase_csv(Path(file), ledger_dir(), account_mask=mask)
+        console.print(
+            f"  [success]{result.written} written[/], "
+            f"{result.already_imported} already in the ledger, "
+            f"{result.read} in the file → [dim]{result.path}[/]"
+        )
+        return
     console.print(f"Importing [info]{source}[/] CSV: [dim]{file}[/]")
     transactions = _parse_csv(source, file)
     path = _write_csv_journal(source, transactions)
@@ -254,6 +270,8 @@ cli.add_command(ledger)
 from src.cli.reconcile import reconcile_group
 cli.add_command(reconcile_group)
 cli.add_command(sync_cmd)
+from src.cli.mail import mail
+cli.add_command(mail)
 
 
 

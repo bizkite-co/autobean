@@ -56,6 +56,17 @@ def _map_plaid_transaction(
         AccountName(root="Assets", parts=("Plaid", plaid_txn.account_id)),
     )
 
+    metadata = {
+        "source": "plaid",
+        "plaid_id": plaid_txn.transaction_id,
+        "plaid_account_id": plaid_txn.account_id,
+        "plaid_pending": str(plaid_txn.pending),
+        "plaid_payment_channel": _text(getattr(plaid_txn, "payment_channel", "")),
+    }
+    pending_id = _text(getattr(plaid_txn, "pending_transaction_id", ""))
+    if pending_id:
+        metadata["plaid_pending_id"] = pending_id
+
     return Transaction(
         date=plaid_txn.date,
         flag="*" if not plaid_txn.pending else "!",
@@ -67,14 +78,12 @@ def _map_plaid_transaction(
                 units=Amount(number=amount * sign, currency=currency),
             ),
         ],
-        metadata={
-            "source": "plaid",
-            "plaid_id": plaid_txn.transaction_id,
-            "plaid_account_id": plaid_txn.account_id,
-            "plaid_pending": str(plaid_txn.pending),
-            "plaid_payment_channel": getattr(plaid_txn, "payment_channel", ""),
-        },
+        metadata=metadata,
     )
+
+
+def _text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 class PlaidSyncAdapter:

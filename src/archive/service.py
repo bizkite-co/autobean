@@ -17,7 +17,15 @@ from typing import TYPE_CHECKING
 
 from src.activity import record
 from src.archive.books import ACCOUNT_FILE, SKIP_NAMES, SKIP_SUFFIXES, SyncReport, sync_books
-from src.books import autobean_home, book_bucket_name, ensure_book_environment
+from src.books import (
+    AWS_ACCOUNTS,
+    AWS_PROFILES,
+    autobean_context,
+    autobean_home,
+    book_bucket_name,
+    book_environment,
+    ensure_book_environment,
+)
 
 _ITEM_ID = re.compile(r"[A-Za-z0-9]{8,64}")
 # Source downloads can hold credentials, so that directory is not a backup.
@@ -55,6 +63,7 @@ def sync_current_books(
     name = (bucket or os.environ.get("AUTOBEAN_S3_BUCKET", "")).strip() or book_bucket_name()
     sources = book_data_sources(home)
     if store is None and not dry_run:
+        require_book_aws_login()
         import boto3
 
         from src.archive.s3 import S3ObjectStore
@@ -80,6 +89,30 @@ def sync_current_books(
         home=str(autobean_home()),
     )
     return report
+
+
+def require_book_aws_login() -> None:
+    """Refuse to upload when the AWS login is the other account.
+
+    The production book and ``bizkite-abean-books-prod`` belong to account
+    ``227046208770``. The sandbox login cannot write that bucket.
+    """
+    context = autobean_context() or book_environment()
+    expected = AWS_ACCOUNTS.get(context)
+    if expected is None:
+        raise RuntimeError(f"No AWS account is defined for {context}.")
+    import boto3
+
+    account = boto3.client("sts").get_caller_identity()["Account"]
+    if account == expected:
+        return
+    profile = AWS_PROFILES.get(context, "")
+    label = "production" if context == "production" else "sandbox"
+    hint = f" Set AWS_PROFILE={profile} and sync again." if profile else ""
+    raise RuntimeError(
+        f"The {label} book goes to {book_bucket_name()} in AWS account {expected}. "
+        f"This login is account {account}.{hint}"
+    )
 
 
 def book_data_sources(home: Path) -> tuple[tuple[str, Path], ...]:
