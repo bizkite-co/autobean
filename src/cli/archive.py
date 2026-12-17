@@ -27,7 +27,7 @@ def sync_cmd(bucket: str | None, dry_run: bool, delete: bool) -> None:
     """Back up the account data in this book's home directory."""
     try:
         report = sync_current_books(bucket=bucket, dry_run=dry_run, delete=delete)
-    except ValueError as exc:
+    except (ValueError, RuntimeError) as exc:
         console.print(str(exc), style="error")
         sys.exit(1)
 

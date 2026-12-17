@@ -8,7 +8,12 @@ from src.books import (
     book_bucket_name,
     book_environment,
     book_label,
+    clients_dir,
     ensure_book_environment,
+    inbox_dir,
+    ledger_dir,
+    prepare_account_dirs,
+    vendors_dir,
 )
 
 
@@ -20,6 +25,21 @@ def _no_context(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_home_defaults_to_production(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AUTOBEAN_HOME", raising=False)
     assert autobean_home() == Path.home() / ".local" / "share" / "abean"
+
+
+def test_account_directories_follow_the_book_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("AUTOBEAN_HOME", str(tmp_path))
+    assert clients_dir() == tmp_path / "clients"
+    assert ledger_dir() == tmp_path / "ledger"
+    assert vendors_dir() == tmp_path / "vendors"
+    assert inbox_dir() == tmp_path / "inbox"
+    assert not (tmp_path / "clients").exists()
+    prepare_account_dirs()
+    assert (tmp_path / "clients" / "client.schema.json").is_file()
+    assert (tmp_path / "clients" / "invoice.schema.json").is_file()
+    assert (tmp_path / "vendors" / "vendor.schema.json").is_file()
+    assert (tmp_path / "ledger").is_dir()
+    assert (tmp_path / "inbox").is_dir()
 
 
 def test_home_follows_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

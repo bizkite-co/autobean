@@ -1,7 +1,8 @@
 """Parent / current / preview paths for the Autobean station tree.
 
-The current path is a real directory. ``ledger/`` is a query, not a walk of
-the journal files. The root lists ``clients/`` and ``ledger/`` only.
+The current path is a real directory inside the book home. ``ledger/`` is a
+query, not a walk of the journal files. The root lists the account data:
+``clients/``, ``inbox/``, ``ledger/``, and ``vendors/``.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ class BrowseEntry:
 
 
 def repo_root_for(clients_root: Path) -> Path:
-    """Repository root that contains ``clients/``. A test root is its own repo."""
+    """Book home that contains ``clients/``. A test root is its own book."""
     root = clients_root.resolve()
     if root.name == "clients":
         return root.parent
@@ -114,7 +115,7 @@ def company_invoices_dir(path: Path, clients_root: Path) -> Path | None:
 
 
 def list_entries(path: Path, *, repo: Path, clients_root: Path) -> list[BrowseEntry]:
-    """Children of ``path``. The repo root is only clients and ledger."""
+    """Children of ``path``. The book root is clients, inbox, ledger, and vendors."""
     path = path.resolve()
     repo = repo.resolve()
     clients_root = clients_root.resolve()
@@ -122,11 +123,12 @@ def list_entries(path: Path, *, repo: Path, clients_root: Path) -> list[BrowseEn
     if path == ledger.resolve() or path == ledger:
         return []
     if path == repo and clients_root == (repo / "clients").resolve():
-        entries: list[BrowseEntry] = []
-        if clients_root.is_dir():
-            entries.append(BrowseEntry("clients", clients_root, "dir"))
-        entries.append(BrowseEntry("ledger", ledger, "ledger"))
-        return entries
+        return [
+            BrowseEntry("clients", clients_root, "dir"),
+            BrowseEntry("inbox", repo / "inbox", "dir"),
+            BrowseEntry("ledger", ledger, "ledger"),
+            BrowseEntry("vendors", repo / "vendors", "dir"),
+        ]
     if not path.is_dir():
         return []
     entries = []

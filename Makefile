@@ -1,5 +1,5 @@
 # Recipes use /bin/sh. Make does not honor a shebang on this file.
-.PHONY: help where synth toolkit bootstrap diff deploy-books deploy test lint prod
+.PHONY: help where synth toolkit bootstrap diff deploy-books deploy test lint prod mail-fetch
 help: ## Display this help screen
 	@echo "Available commands:"
 	@awk 'BEGIN {FS = ":.*?## "}; /^[a-zA-Z_-]+:.*?## / {printf "  \033[32m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -49,5 +49,11 @@ test: ## Run tests
 lint: ## Type-check with mypy
 	@uv run mypy src/ tests/
 
-prod: ## Open the TUI in the PROD environment
-	@AUTOBEAN_CONTEXT=production ab tui  
+# AUTOBEAN_CONTEXT wins over the sandbox AUTOBEAN_HOME that direnv sets on uat.
+PROD_ENV = AWS_PROFILE=autobean-prod-agent AUTOBEAN_CONTEXT=production
+
+prod: ## Open the TUI on the production book
+	@$(PROD_ENV) ab tui
+
+mail-fetch: ## Fetch vendor-bill mail into the production book
+	@$(PROD_ENV) ab mail fetch

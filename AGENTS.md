@@ -44,8 +44,9 @@ Lint and formatter not yet configured.
 | `src/fetcher/` | Plaid sync Lambda + Beancount journal adapter |
 | `src/invoice/` | Invoice PDF generation + SES delivery Lambda |
 | `src/importers/` | Bank CSV→Beancount importers (Chase, Amex) |
-| `ledger/` | Beancount journal files (`main.beancount` is the tracked skeleton chart; other journals and `ledger/invoice_activity.log` stay off git) |
-| `clients/` | Schemas only in git. A company's `clients/<slug>/` tree stays on the machine and in the book home |
+| `ledger/main.beancount` | Tracked skeleton chart. The journal itself is account data in the book home |
+| `src/invoice/schemas/` | Client and invoice JSON schemas. The program copies them into the book |
+| `clients/`, `ledger/`, `vendors/` | Account data under the book home, not under the checkout or the install |
 | `inbox/` | Drop CSV files here for `abean run` to auto-import and remove |
 | `templates/` | Jinja2 HTML/CSS for invoice PDFs |
 | `app.py` | CDK app entrypoint (synths both stacks) |
@@ -76,7 +77,7 @@ A file that is only modified in one checkout is not in the other. `git merge` mo
 
 ## Public repo
 
-Git and PyPI publish the program. They do not publish a company's books. Client invoice files, the invoice activity log, bank questionnaires, and invoice PDFs stay out of git. `clients/*.schema.json` and `ledger/main.beancount` are templates. The book home (`~/.local/share/abean` or `~/.local/share/abean-uat`) is the backup source for `ab sync`.
+Git and PyPI publish the program. They do not publish a company's books. Client invoice files, vendor records, the ledger, the invoice activity log, bank questionnaires, and invoice PDFs stay out of git. `src/invoice/schemas/` and `ledger/main.beancount` are templates. The book home (`~/.local/share/abean` or `~/.local/share/abean-uat`) holds `clients/`, `ledger/`, and `vendors/`, and it is the backup source for `ab sync`. `ab` reads that home from any working directory. An unset `AUTOBEAN_HOME` and an unset `AUTOBEAN_CONTEXT` are the production book.
 
 ## Beancount
 

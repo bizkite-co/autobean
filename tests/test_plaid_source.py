@@ -88,6 +88,15 @@ class TestMapPlaidTransaction:
         assert result.metadata["plaid_id"] == "txn_001"
         assert result.metadata["plaid_account_id"] == "acc_001"
         assert result.metadata["plaid_payment_channel"] == "online"
+        assert "plaid_pending_id" not in result.metadata
+
+    def test_posted_transaction_keeps_the_pending_id(self) -> None:
+        plaid_txn = _make_plaid_txn(transaction_id="posted_1")
+        plaid_txn.pending_transaction_id = "pending_1"
+        result = _map_plaid_transaction(plaid_txn, {})
+
+        assert result.metadata["plaid_id"] == "posted_1"
+        assert result.metadata["plaid_pending_id"] == "pending_1"
 
 
 class TestPlaidSyncAdapter:

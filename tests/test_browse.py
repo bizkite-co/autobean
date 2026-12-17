@@ -12,13 +12,13 @@ from src.browse.station import (
 )
 
 
-def test_root_lists_clients_and_ledger_only(tmp_path: Path) -> None:
+def test_root_lists_the_account_directories(tmp_path: Path) -> None:
     clients = tmp_path / "clients"
     (clients / "acme").mkdir(parents=True)
     (tmp_path / "src").mkdir()
     (tmp_path / "ledger").mkdir()
     names = [entry.name for entry in list_entries(tmp_path, repo=tmp_path, clients_root=clients)]
-    assert names == ["clients", "ledger"]
+    assert names == ["clients", "inbox", "ledger", "vendors"]
 
 
 def test_ledger_directory_is_not_listed_as_files(tmp_path: Path) -> None:

@@ -32,7 +32,7 @@ from src.activity import read_activity
 from src.archive.service import sync_current_books, sync_summary
 from src.bank.service import BankConnectionManager, DefaultBankConnectionService
 from src.bank.sync_service import sync_configured_accounts
-from src.books import autobean_home, book_environment, book_label
+from src.books import autobean_home, book_environment, book_label, inbox_dir, prepare_account_dirs, vendors_dir
 from src.browse.highlight import highlight_preview
 from src.browse.station import (
     BrowseEntry,
@@ -46,7 +46,14 @@ from src.browse.station import (
     repo_root_for,
     save_current,
 )
-from src.cli.ledger import _format_transaction_accounts, _format_transaction_amount
+from src.cli.clipboard import write_system_clipboard
+from src.cli.ledger import (
+    _format_transaction_accounts,
+    _format_transaction_amount,
+    account_masks,
+    transaction_preview,
+    transaction_preview_text,
+)
 from src.cli.plaid import connect_plaid_account, reconnect_plaid_account
 from src.cli.tui_log import log_tui_error
 from src.invoice.client_store import TomlClientDirectory
@@ -55,6 +62,12 @@ from src.invoice.service import DefaultInvoiceManager, InvoiceManager
 from src.invoice.settings import INVOICE_FROM_EMAIL, INVOICE_MAIL_TRANSPORT, INVOICE_TEST_TO_EMAIL
 from src.ledger.service import DefaultLedgerService, LedgerFilter, LedgerService
 from src.models.transaction import Transaction
+from src.vendors.bills import read_bill_body
+
+
+def _bill_body(txn: Transaction) -> str:
+    """Saved vendor-bill text for this charge. The ledger does not store it."""
+    return read_bill_body(txn.metadata.get("bill-mail", ""))
 
 
 def _with_source(summary: str, path: Path, *, source_first: bool) -> str | Content:
@@ -112,6 +125,7 @@ COMMANDS = (
     ("ledger", "View transactions and query history"),
     ("ledger balances", "Show account balances across the ledger"),
     ("plaid sync", "Sync transactions from Plaid bank accounts"),
+    ("mail fetch", "Save new vendor-bill mail for review"),
     ("sync", "Upload the current book and client files to S3"),
     ("log", "Show today's structured activity log"),
     ("plaid connect", "Connect bank account via Plaid Link"),
@@ -129,6 +143,18 @@ COMMANDS = (
     ("client", "Create and classify client descriptors"),
     ("tui", "Open this terminal UI"),
 )
+
+
+def _entry_label(entry: BrowseEntry) -> Text:
+    """Directory rows use Yazi's cue: a blue name with a trailing slash.
+
+    Yazi colors a directory through the ``*/`` filetype rule and, when a Nerd
+    Font is installed, a folder icon. The slash stays visible when the cursor
+    replaces the blue.
+    """
+    if entry.kind in {"dir", "ledger"}:
+        return Text(f"{entry.name}/", style="bold #89b4fa")
+    return Text(entry.name)
 
 
 def command_table() -> Table:
@@ -210,10 +236,14 @@ class AutobeanCommandProvider(Provider):
         commands: list[tuple[str, Callable[[], Any], str]] = [
             ("Open Clients", app.action_jump_clients, "Open the clients directory"),
             ("Open Ledger", app.action_jump_ledger, "Open the transaction table"),
+            ("Open Vendors", app.action_jump_vendors, "Open the vendor directory"),
+            ("Open Inbox", app.action_jump_inbox, "Open incoming invoices held for review"),
             ("Open Invoices", app.action_jump_invoices, "Open the current client's invoices"),
+            ("Copy", app.action_copy, "Copy the selected Focus row"),
             ("Show Help", app.action_help, "Show the command list and invoice config"),
             ("Filter Ledger Transactions", app.action_focus_filter, "Focus the filter input in the ledger"),
             ("Sync Plaid Bank Transactions", app.action_sync_plaid, "Fetch latest transactions from connected bank feeds"),
+            ("Fetch Mail", app.action_fetch_mail, "Save new vendor-bill mail into this book"),
             ("Sync Books to S3", app.action_sync_books, "Upload the book home without leaving the TUI"),
             ("Show Activity Log", app.action_show_activity, "Show today's structured activity log"),
             ("Connect Bank Account (Plaid Link)", app.action_connect_bank, "Open browser to connect a bank account via Plaid Link"),
@@ -251,13 +281,15 @@ class AutobeanApp(App[None]):
         Binding("J", "preview_down", "Preview down", show=True),
         Binding("K", "preview_up", "Preview up", show=True),
         Binding("e", "edit_file", "Edit", show=True),
+        Binding("y", "copy", "Copy", show=True),
+        Binding("F", "fetch_mail", "Mail", show=True),
         Binding("ctrl+p", "command_palette", "Commands", show=True),
         Binding("ctrl+shift+p", "command_palette", "Commands", show=False),
     ]
 
     CSS = """
-    Screen {
-        background: $surface;
+    Screen, Header, Footer {
+        background: #000;
     }
     #path-label {
         padding: 0 1;
@@ -284,9 +316,35 @@ class AutobeanApp(App[None]):
     #focus-column {
         width: 1.2fr;
         height: 1fr;
+        background: #00f 10%;
     }
     #focus-table {
         height: 1fr;
+        background: transparent;
+    }
+    DataTable {
+        background: #000;
+        & > .datatable--even-row {
+            background: transparent;
+        }
+        & > .datatable--header {
+            background: #000;
+            color: $text-muted;
+        }
+        & > .datatable--cursor, & > .datatable--fixed-cursor, & > .datatable--header-cursor {
+            background: #ff0 10%;
+            color: $text;
+        }
+        &:focus {
+            background-tint: transparent;
+            & > .datatable--cursor, & > .datatable--fixed-cursor {
+                background: #ff0 10%;
+                color: $text;
+            }
+            & > .datatable--header {
+                background-tint: transparent;
+            }
+        }
     }
     #content-column {
         width: 2fr;
@@ -296,11 +354,14 @@ class AutobeanApp(App[None]):
         width: 100%;
         height: 1fr;
         padding: 0 1;
-        background: $surface-darken-1;
+        background: #000;
     }
     #ledger-table {
         height: 1fr;
         display: none;
+        background: #000;
+        scrollbar-background: #000;
+        scrollbar-color: #444;
     }
     #ledger-filter {
         display: none;
@@ -308,7 +369,7 @@ class AutobeanApp(App[None]):
         margin: 0;
         padding: 0 1;
         border: none;
-        background: $surface-lighten-1;
+        background: #000;
         &:focus {
             border: none;
         }
@@ -361,6 +422,7 @@ class AutobeanApp(App[None]):
         bank_service: BankConnectionManager | None = None,
     ) -> None:
         super().__init__()
+        prepare_account_dirs()
         self.invoice_manager: InvoiceManager = invoice_manager or DefaultInvoiceManager()
         self.ledger_service: LedgerService = ledger_service or DefaultLedgerService()
         self.bank_service: BankConnectionManager | None = bank_service
@@ -371,7 +433,9 @@ class AutobeanApp(App[None]):
         self._path = self.repo
         self._leader = False
         self._rendering = False
+        self._copied_to_system = False
         self._ledger_transactions: list[Transaction] = []
+        self._account_masks: dict[str, str] = {}
         self._sandbox_account_ids = sandbox_plaid_account_ids()
 
     def compose(self) -> ComposeResult:
@@ -383,7 +447,7 @@ class AutobeanApp(App[None]):
         with Horizontal(id="miller"):
             with Vertical(id="context-column"):
                 yield Static("Context", classes="column-title", id="context-title")
-                yield VimDataTable(id="parent-table")
+                yield VimDataTable(id="parent-table", show_header=False, show_row_labels=False)
             with Vertical(id="focus-column"):
                 yield Static("Focus", classes="column-title", id="focus-title")
                 yield Input(
@@ -392,8 +456,8 @@ class AutobeanApp(App[None]):
                     compact=True,
                 )
                 yield Label("", id="ledger-status")
-                yield VimDataTable(id="focus-table")
-                yield VimDataTable(id="ledger-table")
+                yield VimDataTable(id="focus-table", show_header=False, show_row_labels=False)
+                yield VimDataTable(id="ledger-table", show_row_labels=False)
             with Vertical(id="content-column"):
                 yield Static("Content", classes="column-title", id="content-title")
                 with VerticalScroll(id="preview-pane"):
@@ -432,7 +496,7 @@ class AutobeanApp(App[None]):
         leg_table = self.query_one("#ledger-table", VimDataTable)
         leg_table.cursor_type = "row"
         leg_table.add_column("Date", width=10)
-        leg_table.add_column("Amount", width=16)
+        leg_table.add_column("Amount")
         leg_table.add_column("Payee", width=24)
         leg_table.add_column("Narration", width=32)
         leg_table.add_column("Accounts", width=36)
@@ -457,6 +521,12 @@ class AutobeanApp(App[None]):
                 return
             if event.key == "l":
                 self.action_jump_ledger()
+                return
+            if event.key == "v":
+                self.action_jump_vendors()
+                return
+            if event.key == "m":
+                self.action_jump_inbox()
                 return
             if event.key == "i":
                 self.action_jump_invoices()
@@ -496,6 +566,9 @@ class AutobeanApp(App[None]):
         leg_table = self.query_one("#ledger-table", VimDataTable)
         leg_table.clear()
         filter_spec = LedgerFilter(query=query) if query else None
+        from src.bank.store import AccountsStore
+
+        self._account_masks = account_masks(AccountsStore().load_accounts())
         loaded = self.ledger_service.get_transactions(filter_spec)
         if book_environment() == "production":
             loaded = [txn for txn in loaded if not self._is_sandbox(txn)]
@@ -507,7 +580,7 @@ class AutobeanApp(App[None]):
                 _format_transaction_amount(txn),
                 txn.payee or "—",
                 txn.narration or "—",
-                Text(_format_transaction_accounts(txn), style="dim"),
+                Text(_format_transaction_accounts(txn, self._account_masks), style="dim"),
                 key=str(idx),
             )
 
@@ -584,6 +657,7 @@ class AutobeanApp(App[None]):
             "preview_down",
             "preview_up",
             "edit_file",
+            "copy",
         }:
             return False
         return super().check_action(action, parameters)
@@ -592,7 +666,7 @@ class AutobeanApp(App[None]):
         if isinstance(self.focused, Input):
             return
         self._leader = True
-        self._status("Jump: c clients, l ledger, i invoices")
+        self._status("Jump: c clients, l ledger, v vendors, m inbox, i invoices")
 
     def action_jump_clients(self) -> None:
         self._leader = False
@@ -601,6 +675,14 @@ class AutobeanApp(App[None]):
     def action_jump_ledger(self) -> None:
         self._leader = False
         self._go(self.ledger_root)
+
+    def action_jump_vendors(self) -> None:
+        self._leader = False
+        self._go(vendors_dir())
+
+    def action_jump_inbox(self) -> None:
+        self._leader = False
+        self._go(inbox_dir())
 
     def action_jump_invoices(self) -> None:
         self._leader = False
@@ -674,7 +756,7 @@ class AutobeanApp(App[None]):
         self._rendering = True
         table.clear()
         for entry in entries:
-            table.add_row(entry.name, key=str(entry.path))
+            table.add_row(_entry_label(entry), key=str(entry.path))
         self._rendering = False
         if entries:
             table.move_cursor(row=min(selected, len(entries) - 1))
@@ -743,31 +825,12 @@ class AutobeanApp(App[None]):
             body.update("No transactions.")
             return
         txn = self._ledger_transactions[idx]
-        table = Table(
-            title=f"Postings: {txn.date} {txn.payee} - {txn.narration}",
-            box=theme.table_box,
-            padding=theme.table_padding,
-            pad_edge=False,
-        )
-        table.add_column("Account", style="bold cyan")
-        table.add_column("Amount", justify="right")
-        table.add_column("Flag", style="dim")
-        table.add_column("Metadata", style="dim")
-        for posting in txn.postings:
-            number = posting.units.number
-            style = "bold green" if number > 0 else "bold red" if number < 0 else "dim"
-            meta = ", ".join(f"{key}={value}" for key, value in posting.metadata.items())
-            table.add_row(
-                posting.account.to_string(),
-                f"[{style}]{number:,.2f} {posting.units.currency}[/{style}]",
-                posting.flag or "",
-                meta,
-            )
+        parts: list[object] = []
         invoice_text = self._linked_invoice_text(txn)
         if invoice_text:
-            body.update(Group(Text(invoice_text), Text(""), table))
-        else:
-            body.update(table)
+            parts.extend((Text(invoice_text), Text("")))
+        parts.append(transaction_preview(txn, self._account_masks, _bill_body(txn)))
+        body.update(Group(*parts) if len(parts) > 1 else parts[0])
         self.query_one("#preview-pane", VerticalScroll).scroll_home(animate=False)
 
     def _linked_invoice_text(self, txn: Transaction) -> str:
@@ -798,6 +861,57 @@ class AutobeanApp(App[None]):
 
     def _status(self, message: str) -> None:
         self.query_one("#status-label", Label).update(message)
+
+    def copy_to_clipboard(self, text: str) -> None:
+        """Copy ``text`` inside the app and onto the system clipboard."""
+        super().copy_to_clipboard(text)
+        self._copied_to_system = write_system_clipboard(text)
+
+    def _copy_source(self) -> str:
+        """Text for ``y``: a mouse selection, then the selected Focus row."""
+        selected = self.screen.get_selected_text()
+        if selected:
+            return selected
+        row = self._focused_row_text()
+        if row:
+            return row
+        status = str(self.query_one("#status-label", Label).render()).strip()
+        if status:
+            return status
+        return str(self.query_one("#preview-text", Static).render()).strip()
+
+    def _focused_row_text(self) -> str:
+        """Visible cells of the focused table row. The row key stays out."""
+        table = self.focused
+        if not isinstance(table, VimDataTable) or table.row_count == 0 or table.cursor_coordinate is None:
+            return ""
+        try:
+            cells = table.get_row(table.coordinate_to_cell_key(table.cursor_coordinate).row_key)
+        except Exception:
+            return ""
+        parts: list[str] = []
+        for cell in cells:
+            plain = cell.plain if isinstance(cell, Text) else str(cell)
+            text = plain.strip()
+            if text:
+                parts.append(text)
+        if table.id == "ledger-table" and table.cursor_row is not None:
+            idx = table.cursor_row
+            if 0 <= idx < len(self._ledger_transactions):
+                txn = self._ledger_transactions[idx]
+                return transaction_preview_text(txn, self._account_masks, _bill_body(txn))
+        return " ".join(parts)
+
+    def action_copy(self) -> None:
+        text = self._copy_source()
+        if not text:
+            self._status("Nothing to copy.")
+            return
+        self.copy_to_clipboard(text)
+        if self._copied_to_system:
+            self._status(f"Copied {len(text)} characters.")
+            return
+        self._status("Copied inside the app. The system clipboard was not updated.")
 
     # Vim navigation action forwarders
     def action_cursor_down(self) -> None:
@@ -940,6 +1054,43 @@ class AutobeanApp(App[None]):
         if self._path.resolve() == self.ledger_root.resolve():
             self._preview_postings()
         self._status(f"{report.summary} Open the ledger with space l.")
+
+    def action_fetch_mail(self) -> None:
+        """Save new vendor-bill mail. The mailbox work lives in the mail API.
+
+        The TUI pauses first. Windows Hello is a console prompt, and it does
+        not appear while this app still owns the terminal.
+        """
+        from src.mail.service import fetch_mailbox
+
+        try:
+            with self.suspend():
+                print("Signing in. Approve Windows Hello if it appears.", flush=True)
+                address, result = fetch_mailbox()
+        except Exception as exc:
+            log_tui_error(self.repo, "mail fetch", exc)
+            self._status(f"Mail fetch failed: {exc}")
+            return
+        self._show_mail_fetch(address, result)
+
+    def _show_mail_fetch(self, address: str, result: object) -> None:
+        from src.mail.review import FetchResult
+
+        if not isinstance(result, FetchResult):
+            self._status("Mail fetch finished.")
+            return
+        inbox = inbox_dir()
+        current = self._path.resolve()
+        if current == inbox.resolve() or current == (inbox / "mail").resolve():
+            self._show_path()
+        saved = len(result.saved)
+        names = ""
+        if result.saved and saved <= 8:
+            names = " " + ", ".join(result.saved)
+        where = f" Mailbox {address}." if address else ""
+        self._status(
+            f"{saved} new, {result.already_saved} already saved, {result.skipped} skipped.{where}{names}"
+        )
 
     def action_sync_books(self) -> None:
         profile = os.environ.get("AWS_PROFILE", "").strip() or "the default AWS credentials"

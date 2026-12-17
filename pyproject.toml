@@ -49,6 +49,9 @@ package = true
 where = ["."]
 include = ["src*"]
 
+[tool.setuptools.package-data]
+src = ["invoice/schemas/*.json", "vendors/schema/*.json"]
+
 [tool.mypy]
 python_version = "3.12"
 strict_optional = true

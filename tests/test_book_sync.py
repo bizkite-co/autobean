@@ -109,6 +109,24 @@ def test_manifest_round_trip(tmp_path: Path) -> None:
     ]
 
 
+def test_sync_refuses_the_sandbox_login_for_the_production_book(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("AUTOBEAN_CONTEXT", "production")
+    monkeypatch.setenv("AUTOBEAN_ACCOUNT", "bizkite")
+    monkeypatch.setenv("AUTOBEAN_HOME", str(tmp_path))
+    (tmp_path / "environment").write_text("production\n", encoding="utf-8")
+
+    class Identity:
+        def get_caller_identity(self) -> dict[str, str]:
+            return {"Account": "143544032553"}
+
+    monkeypatch.setattr("boto3.client", lambda service: Identity())
+    result = CliRunner().invoke(cli, ["sync"])
+    assert result.exit_code != 0
+    assert "227046208770" in result.output
+    assert "143544032553" in result.output
+    assert "autobean-prod-agent" in result.output
+
+
 def test_sync_command_reads_the_book_home(tmp_path: Path, monkeypatch) -> None:
     home = tmp_path / ".local" / "share" / "abean"
     (home / "ledger").mkdir(parents=True)

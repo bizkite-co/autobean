@@ -16,6 +16,10 @@ AWS_ACCOUNTS = {
     "production": "227046208770",
     "sandbox": "143544032553",
 }
+AWS_PROFILES = {
+    "production": "autobean-prod-agent",
+    "sandbox": "autobean-uat-agent",
+}
 _BUCKET_STAGE = {"production": "prod", "sandbox": "uat"}
 
 
@@ -56,6 +60,21 @@ def autobean_home() -> Path:
 
 def ledger_dir() -> Path:
     return autobean_home() / "ledger"
+
+
+def clients_dir() -> Path:
+    """Company invoice files. This is account data, not the installed program."""
+    return autobean_home() / "clients"
+
+
+def vendors_dir() -> Path:
+    """Vendor party records. This is account data, beside ``clients/`` and ``ledger/``."""
+    return autobean_home() / "vendors"
+
+
+def inbox_dir() -> Path:
+    """Incoming mail held for review. This is account data, not a ledger posting."""
+    return autobean_home() / "inbox"
 
 
 def accounts_path() -> Path:
@@ -111,13 +130,30 @@ def book_bucket_name(account_id: str | None = None) -> str:
     return f"{account_slug()}-abean-books-{stage}"
 
 
+def prepare_account_dirs() -> Path:
+    """Create the account-data directories and refresh the editor schemas.
+
+    ``clients/``, ``ledger/``, ``vendors/``, and ``inbox/`` live in the book
+    home. The schema files are part of the program. Opening the book copies
+    them in so a client file can keep a relative ``#:schema`` path.
+    """
+    home = autobean_home()
+    for name in ("clients", "ledger", "vendors", "inbox"):
+        (home / name).mkdir(parents=True, exist_ok=True)
+    from src.invoice.client_store import install_client_schemas
+    from src.vendors.store import install_vendor_schema
+
+    install_client_schemas(home / "clients")
+    install_vendor_schema(home / "vendors")
+    return home
+
+
 def ensure_book_environment() -> Path:
     """Refuse to write when this process's host does not match the book.
 
     A book remembers the host in ``environment``. The first write records it.
     """
-    home = autobean_home()
-    home.mkdir(parents=True, exist_ok=True)
+    home = prepare_account_dirs()
     marker = home / "environment"
     current = book_environment()
     if marker.exists():

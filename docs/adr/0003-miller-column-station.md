@@ -31,6 +31,8 @@ clients/<company>/invoices/sent/<year>/<id>.toml
 clients/<company>/invoices/paid/<year>/<id>.toml
 ```
 
+A directory row is blue and ends with `/`, the same cue Yazi uses for a directory. A file row is the name alone.
+
 `h` moves up. `l` or Enter descends. `j` and `k` move the cursor. `J` and `K` scroll the preview five lines, the same seek Yazi uses. `e` suspends the TUI and opens the selected file in Neovim.
 
 Jumps use a space leader, because `g` and `G` stay top and bottom:
@@ -39,11 +41,17 @@ Jumps use a space leader, because `g` and `G` stay top and bottom:
 |---|---|
 | `space c` | `clients/` |
 | `space l` | `ledger/` |
+| `space v` | `vendors/` |
 | `space i` | the current client's `invoices/` |
+| `y` | copy the selected Focus row. A mouse selection wins when one is active |
+
+`y` and Ctrl+C write the system clipboard. A mouse selection is included when one is active. The Windows clipboard is written with `clip.exe` because OSC 52 often stays off that clipboard.
+
+The station root is the book home, not the git checkout and not the directory where `ab` was started. `clients/`, `ledger/`, and `vendors/` are the three account directories.
 
 Under `ledger/`, the middle column is the date-sorted transaction table and the preview is the postings for the highlighted row. `s`, `p`, and `t` still mark sent, mark paid, and send a test for the focused invoice.
 
-The last path is stored in gitignored `.autobean/current`.
+The last path is stored in `.autobean/current` inside the book home.
 
 An invoice file shows its TOML first, highlighted, then the plain-text bill. A billable file still includes that bill. An unclassified file still includes the "Not sendable yet" text. Other text files are highlighted from the filename: TOML, JSON, YAML, Markdown, and the rest of the Pygments map. CSV colors quoted fields. USV shows `␟` `␞` `␝` `␜`. The highlight is Textual `Content` using the app theme (`$text-accent`, `$text-success`, and the rest), not a Rich `Syntax` widget.
 

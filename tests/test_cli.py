@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 from rich.console import Console
-from textual.widgets import Static
+from textual.widgets import Label, Static
 
 from src.cli.main import cli
 from src.cli.tui import AutobeanApp
@@ -67,16 +67,45 @@ def test_tui_command_palette_ctrl_p() -> None:
     asyncio.run(run())
 
 
-def test_tui_is_text_based_and_keyboard_driven() -> None:
+def test_y_copies_the_focused_row(tmp_path: Path, monkeypatch) -> None:
+    from textual.widgets import DataTable
+
+    copied: dict[str, str] = {}
+    monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
+    monkeypatch.setenv("AUTOBEAN_HOME", str(tmp_path))
+    monkeypatch.setattr("src.cli.tui.write_system_clipboard", lambda text: copied.setdefault("text", text) or True)
+
+    async def run() -> None:
+        app = AutobeanApp()
+        async with app.run_test() as pilot:
+            app._status("Book sync failed: sandbox login")
+            table = app.focused
+            assert isinstance(table, DataTable)
+            row_key = str(table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value)
+            cell = table.get_cell_at(table.cursor_coordinate)
+            plain = cell.plain if hasattr(cell, "plain") else str(cell)
+            await pilot.press("y")
+            assert app.clipboard == plain.strip()
+            assert app.clipboard != row_key
+            assert row_key not in app.clipboard
+            assert copied["text"] == plain.strip()
+            assert "Copied" in str(app.query_one("#status-label", Label).render())
+
+    asyncio.run(run())
+
+
+def test_tui_is_text_based_and_keyboard_driven(tmp_path: Path, monkeypatch) -> None:
     from textual.widgets import Button
 
-    from src.browse.station import CURRENT_FILE
     from src.cli.tui import VimDataTable
-    from src.invoice.client_store import default_clients_dir
 
-    repo = default_clients_dir().parent
-    current = repo / CURRENT_FILE
-    before = current.read_text(encoding="utf-8") if current.is_file() else None
+    monkeypatch.delenv("AUTOBEAN_CONTEXT", raising=False)
+    monkeypatch.setenv("AUTOBEAN_HOME", str(tmp_path))
+    (tmp_path / "ledger").mkdir()
+    (tmp_path / "ledger" / "main.beancount").write_text(
+        '2026-01-01 * "Acme" "Opening"\n  Assets:Bank:Checking  1.00 USD\n',
+        encoding="utf-8",
+    )
 
     async def run() -> None:
         app = AutobeanApp()
@@ -85,6 +114,10 @@ def test_tui_is_text_based_and_keyboard_driven() -> None:
 
             await pilot.press("space", "c")
             assert "clients" in str(app.query_one("#path-label", Static).render())
+            await pilot.press("space", "v")
+            assert "vendors" in str(app.query_one("#path-label", Static).render())
+            await pilot.press("space", "m")
+            assert "inbox" in str(app.query_one("#path-label", Static).render())
             await pilot.press("space", "l")
             assert app.query_one("#focus-column").has_class("ledger")
 
@@ -112,13 +145,7 @@ def test_tui_is_text_based_and_keyboard_driven() -> None:
 
             await pilot.press("q")
 
-    try:
-        asyncio.run(run())
-    finally:
-        if before is None:
-            current.unlink(missing_ok=True)
-        else:
-            current.write_text(before, encoding="utf-8")
+    asyncio.run(run())
 
 
 def test_send_test_with_stripe_option() -> None:
